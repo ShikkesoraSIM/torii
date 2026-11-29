@@ -102,7 +102,30 @@ namespace osu.Game.Overlays.Settings.Sections
                     Caption = SkinSettingsStrings.SkinLayoutEditor,
                     Action = () => skinEditor?.ToggleVisibility(),
                 }),
+                CreateItem(createOpenSkinFolderEntry()),
             };
+        }
+
+        /// <summary>
+        /// Opens the selected declarative skin's folder, or the declarative skins folder (<c>&lt;game-data&gt;/skins/</c>)
+        /// when a regular skin is selected — the place to drop new <c>.css</c> / <c>.razor</c> skin folders.
+        /// </summary>
+        private ButtonEntry createOpenSkinFolderEntry() => new ButtonEntry
+        {
+            Caption = @"Open skin folder",
+            HintText = @"Opens the selected declarative skin's folder, or the skins folder where declarative skins live.",
+            Keywords = new[] { @"declarative", @"css", @"razor", @"directory", @"files" },
+            Action = openSkinFolder,
+        };
+
+        private void openSkinFolder()
+        {
+            var storage = skins.DeclarativeSkinsStorage;
+
+            if (skins.CurrentSkin.Value is DeclarativeSkin declarativeSkin)
+                storage = storage.GetStorageForDirectory(declarativeSkin.FolderName);
+
+            storage.PresentExternally();
         }
 
         /// <summary>
@@ -153,6 +176,7 @@ namespace osu.Game.Overlays.Settings.Sections
                     Caption = SkinSettingsStrings.SkinLayoutEditor,
                     Action = () => skinEditor?.ToggleVisibility(),
                 }),
+                CreateItem(createOpenSkinFolderEntry()),
                 new SkinFavouriteButton(),
                 CreateItem(new CheckboxEntry
                 {

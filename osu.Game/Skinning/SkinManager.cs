@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Threading;
@@ -58,6 +59,13 @@ namespace osu.Game.Skinning
         /// <summary>torii: skins pinneadas (favoritos). estado en un sidecar JSON, no en el realm.</summary>
         public readonly PinnedSkinsStore PinnedSkins;
 
+        /// <summary>
+        /// Storage rooted at <c>&lt;game-data&gt;/skins/</c> containing folder-backed declarative skins.
+        /// </summary>
+        public readonly Storage DeclarativeSkinsStorage;
+
+        private readonly Dictionary<Guid, (Live<SkinInfo> SkinInfo, string DirectoryPath, string FolderName)> declarativeSkinsById = new();
+
         private readonly SkinImporter skinImporter;
 
         private readonly LegacySkinExporter skinExporter;
@@ -92,6 +100,9 @@ namespace osu.Game.Skinning
             this.resources = resources;
 
             userFiles = new StorageBackedResourceStore(storage.GetStorageForDirectory("files"));
+
+            DeclarativeSkinsStorage = storage.GetStorageForDirectory("skins");
+            RefreshDeclarativeSkins();
 
             PinnedSkins = new PinnedSkinsStore(storage);
 
@@ -137,12 +148,84 @@ namespace osu.Game.Skinning
         }
 
         /// <summary>
+        /// Scans <see cref="DeclarativeSkinsStorage"/> (<c>&lt;game-data&gt;/skins/</c>) for folder-backed declarative skins.
+        /// </summary>
+        public void RefreshDeclarativeSkins()
+        {
+            string rootPath = DeclarativeSkinsStorage.GetFullPath(string.Empty);
+            if (!Directory.Exists(rootPath))
+            {
+                declarativeSkinsById.Clear();
+                return;
+            }
+
+            string[] dirs = Directory.GetDirectories(rootPath);
+            Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+
+            var presentIds = new HashSet<Guid>();
+
+            foreach (string dir in dirs)
+            {
+                string folderName = Path.GetFileName(dir);
+                if (string.IsNullOrEmpty(folderName) || folderName.StartsWith('.'))
+                    continue;
+
+                var info = DeclarativeSkin.CreateInfoFromDirectory(dir);
+                presentIds.Add(info.ID);
+
+                if (declarativeSkinsById.TryGetValue(info.ID, out var existing))
+                {
+                    existing.SkinInfo.Value.Name = info.Name;
+                    existing.SkinInfo.Value.Creator = info.Creator;
+                    declarativeSkinsById[info.ID] = (existing.SkinInfo, dir, folderName);
+                }
+                else
+                {
+                    declarativeSkinsById[info.ID] = (info.ToLiveUnmanaged(), dir, folderName);
+                }
+            }
+
+            foreach (var staleId in declarativeSkinsById.Keys.Where(id => !presentIds.Contains(id)).ToList())
+                declarativeSkinsById.Remove(staleId);
+        }
+
+        public Live<SkinInfo> FindDeclarativeSkin(string nameOrFolderOrPath)
+        {
+            if (string.IsNullOrWhiteSpace(nameOrFolderOrPath))
+                return null;
+
+            RefreshDeclarativeSkins();
+
+            foreach (var entry in declarativeSkinsById.Values)
+            {
+                if (entry.FolderName.Equals(nameOrFolderOrPath, StringComparison.OrdinalIgnoreCase)
+                    || entry.DirectoryPath.Equals(nameOrFolderOrPath, StringComparison.OrdinalIgnoreCase)
+                    || entry.SkinInfo.Value.Name.Equals(nameOrFolderOrPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return entry.SkinInfo;
+                }
+            }
+
+            return null;
+        }
+
+        public Live<SkinInfo> GetSkinInfoById(Guid id)
+        {
+            if (declarativeSkinsById.TryGetValue(id, out var decl))
+                return decl.SkinInfo;
+
+            return Query(s => s.ID == id);
+        }
+
+        /// <summary>
         /// Returns the dropdown ordering for use mainly by the skin selection UI.
-        /// Inserts the defaults first, then 'random skin', then custom ones.
+        /// Inserts the defaults first, then 'random skin', then custom ones (including folder-backed declarative skins).
         /// Returns a list of <see cref="Live{SkinInfo}"/> items.
         /// </summary>
         public IList<Live<SkinInfo>> GetAllUsableSkins()
         {
+            RefreshDeclarativeSkins();
+
             var skins = new List<Live<SkinInfo>>();
 
             Realm.Run(realm =>
@@ -155,8 +238,9 @@ namespace osu.Game.Skinning
                 var userSkins = realm.All<SkinInfo>()
                                      .Where(s => !s.DeletePending && !s.Protected)
                                      .AsEnumerable()
-                                     .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
-                                     .Select(s => s.ToLive(Realm));
+                                     .Select(s => s.ToLive(Realm))
+                                     .Concat(declarativeSkinsById.Values.Select(v => v.SkinInfo))
+                                     .OrderBy(s => s.Value.Name, StringComparer.OrdinalIgnoreCase);
 
                 foreach (var s in userSkins)
                     skins.Add(s);
@@ -254,7 +338,13 @@ namespace osu.Game.Skinning
         /// </summary>
         /// <param name="skinInfo">The skin to lookup.</param>
         /// <returns>A <see cref="Skin"/> instance correlating to the provided <see cref="SkinInfo"/>.</returns>
-        public Skin GetSkin(SkinInfo skinInfo) => skinInfo.CreateInstance(this);
+        public Skin GetSkin(SkinInfo skinInfo)
+        {
+            if (declarativeSkinsById.TryGetValue(skinInfo.ID, out var entry))
+                return new DeclarativeSkin(skinInfo, entry.DirectoryPath, this);
+
+            return skinInfo.CreateInstance(this);
+        }
 
         /// <summary>
         /// Ensure that the current skin is in a state it can accept user modifications.
@@ -457,7 +547,12 @@ namespace osu.Game.Skinning
             Live<SkinInfo> skinInfo = null;
 
             if (Guid.TryParse(guidString, out var guid))
-                skinInfo = Query(s => s.ID == guid);
+            {
+                if (declarativeSkinsById.TryGetValue(guid, out var decl))
+                    skinInfo = decl.SkinInfo;
+                else
+                    skinInfo = Query(s => s.ID == guid);
+            }
 
             if (skinInfo == null)
             {

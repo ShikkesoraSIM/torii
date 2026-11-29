@@ -7,7 +7,7 @@
             "request": "launch",
             "program": "dotnet",
             "args": [
-                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/osu!.dll"
+                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/torii.dll"
             ],
             "cwd": "${workspaceRoot}",
             "preLaunchTask": "Build osu! (Debug)",
@@ -19,8 +19,35 @@
             "request": "launch",
             "program": "dotnet",
             "args": [
-                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/osu!.dll",
+                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/torii.dll",
                 "--debug-client-id=1"
+            ],
+            "cwd": "${workspaceRoot}",
+            "preLaunchTask": "Build osu! (Debug)",
+            "console": "internalConsole"
+        },
+        {
+            "name": "osu! (Skin Dev Mode)",
+            "type": "coreclr",
+            "request": "launch",
+            "program": "dotnet",
+            "args": [
+                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/torii.dll",
+                "--skin-dev"
+            ],
+            "cwd": "${workspaceRoot}",
+            "preLaunchTask": "Build osu! (Debug)",
+            "console": "internalConsole"
+        },
+        {
+            "name": "osu! (Skin Dev Mode, demo-skin)",
+            "type": "coreclr",
+            "request": "launch",
+            "program": "dotnet",
+            "args": [
+                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/torii.dll",
+                "--skin-dev",
+                "--skin=demo-skin"
             ],
             "cwd": "${workspaceRoot}",
             "preLaunchTask": "Build osu! (Debug)",
@@ -32,7 +59,7 @@
             "request": "launch",
             "program": "dotnet",
             "args": [
-                "${workspaceRoot}/osu.Desktop/bin/Release/net10.0/osu!.dll"
+                "${workspaceRoot}/osu.Desktop/bin/Release/net10.0/torii.dll"
             ],
             "cwd": "${workspaceRoot}",
             "preLaunchTask": "Build osu! (Release)",
@@ -68,7 +95,7 @@
             "request": "launch",
             "program": "dotnet",
             "args": [
-                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/osu!.dll",
+                "${workspaceRoot}/osu.Desktop/bin/Debug/net10.0/torii.dll",
                 "--tournament"
             ],
             "cwd": "${workspaceRoot}",
@@ -81,7 +108,7 @@
             "request": "launch",
             "program": "dotnet",
             "args": [
-                "${workspaceRoot}/osu.Desktop/bin/Release/net10.0/osu!.dll",
+                "${workspaceRoot}/osu.Desktop/bin/Release/net10.0/torii.dll",
                 "--tournament"
             ],
             "cwd": "${workspaceRoot}",

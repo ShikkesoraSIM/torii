@@ -1,0 +1,125 @@
+@* Top-level Declarative Main Menu view (cookie logo + navigation bar only;
+   Toolbar, SettingsOverlay, backgrounds, and all other screens stay as-is).
+
+   The view owns the menu: its layout (the buttons below, their order, groups, labels, icons and colours) and its
+   behaviour (inherited from MainMenuViewBase: what the logo does, back navigation, the buttons' timing, toolbar
+   visibility; collapsing when idle is the separate <ReturnToLogoOnIdle /> component below, so skins can remove it).
+   A skin can replace any of it by overriding this component. The controller only provides game commands, audio,
+   idle detection and the current state as a shared value.
+
+   Ported from the original ButtonSystem / ButtonArea:
+   - a full-width bar (`bar`) whose background (`bar-bg`) is twice the screen width and flattens when hidden,
+   - buttons in two flows either side of the logo's slot, each shown in a range of menu states,
+   - the logo centred in the Initial state and tracked into its slot otherwise.
+
+   Host attributes for CSS:
+     state        – menu state (TopLevel, Play, ...)
+     bar          – "shown" / "hidden" (follows the state 150ms late when leaving Initial, like the original)
+     logo-hovered – "true" while the logo is hovered (its slot in the flow grows, pushing buttons aside) *@
+
+@* Behaviour (navigation, logo / back / keys, timing, toolbar) comes from MainMenuViewBase; this file is layout only. *@
+@inherits MainMenuViewBase
+
+@{
+    var shown = DisplayedState;
+}
+
+<host state="@State.ToString()"
+      bar="@(ButtonsShown ? "shown" : "hidden")"
+      logo-hovered="@(LogoHovered ? "true" : "false")"
+      state:expanded="@LogoTracked">
+    <container part="parallax-stage">
+
+        <container part="bar">
+            <box part="bar-bg" />
+
+            <!-- Zero-size anchor at the logo's centre; both flows are positioned relative to it. -->
+            <container part="logo-anchor">
+                <flow part="left-group">
+                    <MenuButton Id="settings" MenuState="@shown" Wedge="right"
+                                Label="@ButtonSystemStrings.Settings.ToString()" Icon="@OsuIcon.Settings" Accent="#555555"
+                                Keys="@(new[] { Key.O, Key.S })" Action="@Controller.OpenSettings" />
+
+                    <MenuButton Id="back" MenuState="@shown" Wedge="right" Role="back"
+                                VisibleFrom="ButtonSystemState.Play" VisibleTo="ButtonSystemState.Edit"
+                                Label="@ButtonSystemStrings.Back.ToString()" Icon="@OsuIcon.PrevCircle" Accent="#333a5e"
+                                Sample="back-to-top" Action="@NavigateBack" />
+                </flow>
+
+                <flow part="right-group">
+                    <!-- Multi -->
+                    <MenuButton Id="lounge" Variant="multi" MenuState="@shown" Wedge="left" Role="primary"
+                                VisibleFrom="ButtonSystemState.Multi" VisibleTo="ButtonSystemState.Multi"
+                                Label="@ButtonSystemStrings.Lounge.ToString()" Icon="@FontAwesome.Solid.Couch" Accent="#cc3e3e"
+                                Sample="button-default-select" Keys="@(new[] { Key.L, Key.M })" Action="@Controller.OpenMultiplayer" />
+                    <MenuButton Id="ranked" Variant="daily" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Multi" VisibleTo="ButtonSystemState.Multi"
+                                Label="@ButtonSystemStrings.RankedPlay.ToString()" Icon="@FontAwesome.Solid.Crown" Accent="#e8a838"
+                                Sample="button-daily-select" Keys="@(new[] { Key.R })" Action="@Controller.OpenRankedPlay" />
+
+                    <!-- Play -->
+                    <MenuButton Id="solo" Variant="play" MenuState="@shown" Wedge="left" Role="primary"
+                                VisibleFrom="ButtonSystemState.Play" VisibleTo="ButtonSystemState.Play"
+                                Label="@ButtonSystemStrings.Solo.ToString()" Icon="@OsuIcon.Player" Accent="#e8524a"
+                                Sample="button-default-select" Keys="@(new[] { Key.P })" Action="@Controller.StartSolo" />
+                    <MenuButton Id="multi" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Play" VisibleTo="ButtonSystemState.Play"
+                                Label="@ButtonSystemStrings.Multi.ToString()" Icon="@OsuIcon.Online" Accent="#cc3e3e"
+                                Sample="button-default-select" Keys="@(new[] { Key.M })" Action="@(() => Navigate(ButtonSystemState.Multi))" />
+                    <MenuButton Id="playlists" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Play" VisibleTo="ButtonSystemState.Play"
+                                Label="@ButtonSystemStrings.Playlists.ToString()" Icon="@OsuIcon.Tournament" Accent="#2eb2a2"
+                                Sample="button-default-select" Keys="@(new[] { Key.L })" Action="@Controller.OpenPlaylists" />
+                    <MenuButton Id="daily" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Play" VisibleTo="ButtonSystemState.Play"
+                                Label="@ButtonSystemStrings.DailyChallenge.ToString()" Sublabel="@Controller.DailyChallengeCountdown"
+                                Icon="@OsuIcon.DailyChallenge" Accent="#e8a838"
+                                Sample="button-daily-select" Keys="@(new[] { Key.D })" Action="@Controller.OpenDailyChallenge" />
+
+                    <!-- Edit -->
+                    <MenuButton Id="beatmap-editor" Variant="edit" MenuState="@shown" Wedge="left" Role="primary"
+                                VisibleFrom="ButtonSystemState.Edit" VisibleTo="ButtonSystemState.Edit"
+                                Label="@EditorStrings.BeatmapEditor.ToString().ToLowerInvariant()" Icon="@OsuIcon.Beatmap" Accent="#eeaa00"
+                                Sample="button-default-select" Keys="@(new[] { Key.B, Key.E })" Action="@Controller.EditBeatmap" />
+                    <MenuButton Id="skin-editor" Variant="edit" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Edit" VisibleTo="ButtonSystemState.Edit"
+                                Label="@SkinEditorStrings.SkinEditor.ToString().ToLowerInvariant()" Icon="@OsuIcon.SkinB" Accent="#dca000"
+                                Sample="button-default-select" Keys="@(new[] { Key.S })" Action="@Controller.EditSkin" />
+                    <MenuButton Id="mapperatorinator" Variant="edit" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Edit" VisibleTo="ButtonSystemState.Edit"
+                                Label="mapperatorinator" Icon="@FontAwesome.Solid.Magic" Accent="#c88c00"
+                                Sample="button-default-select" Keys="@(new[] { Key.M })" Action="@Controller.OpenMapperatorinator" />
+                    <MenuButton Id="presets" Variant="edit" MenuState="@shown"
+                                VisibleFrom="ButtonSystemState.Edit" VisibleTo="ButtonSystemState.Edit"
+                                Label="presets" Icon="@FontAwesome.Solid.SlidersH" Accent="#b88000"
+                                Sample="button-default-select" Keys="@(new[] { Key.P })" Action="@Controller.OpenMapperatorinatorPresets" />
+
+                    <!-- Top level -->
+                    <MenuButton Id="play" MenuState="@shown" Wedge="left" Role="primary"
+                                Label="@ButtonSystemStrings.Play.ToString()" Icon="@OsuIcon.Logo" Accent="#e8524a"
+                                Sample="button-play-select" Keys="@(new[] { Key.P, Key.M, Key.L })" Action="@(() => Navigate(ButtonSystemState.Play))" />
+                    <MenuButton Id="edit" MenuState="@shown"
+                                Label="@ButtonSystemStrings.Edit.ToString()" Icon="@OsuIcon.EditCircle" Accent="#eeaa00"
+                                Sample="button-play-select" Keys="@(new[] { Key.E })" Action="@(() => Navigate(ButtonSystemState.Edit))" />
+                    <MenuButton Id="browse" MenuState="@shown"
+                                Label="@ButtonSystemStrings.Browse.ToString()" Icon="@OsuIcon.Beatmap" Accent="#2eb2a2"
+                                Sample="button-default-select" Keys="@(new[] { Key.B, Key.D })" Action="@Controller.ShowBeatmapListing" />
+                    @if (Controller.CanExit)
+                    {
+                        <MenuButton Id="exit" MenuState="@shown"
+                                    Label="@ButtonSystemStrings.Exit.ToString()" Icon="@OsuIcon.CrossCircle" Accent="#b83036"
+                                    Keys="@(new[] { Key.Q })" Action="@Controller.Exit" />
+                    }
+                </flow>
+            </container>
+        </container>
+
+        <!-- Interactive Torii Cookie Logo (drawn above the bar) -->
+        <CookieLogo Expanded="@LogoTracked" Clicked="@OnLogoClicked" HoverChanged="@OnLogoHoverChanged" />
+
+    </container>
+
+    <!-- Behaviour: collapse to the logo when idle. Skins can disable it with <skin-remove selector="ReturnToLogoOnIdle" />. -->
+    <!-- (fully qualified so it also resolves in hot-reloaded builds, which compile into their own namespace) -->
+    <osu.Game.Screens.Menu.Declarative.ReturnToLogoOnIdle />
+</host>

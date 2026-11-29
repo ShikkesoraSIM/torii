@@ -638,6 +638,11 @@ namespace osu.Game
             // Transfer skin from config to realm instance once on startup.
             SkinManager.SetSkinFromConfiguration(configSkin.Value);
 
+            // Optional CLI override (--skin=<folder-or-name>) selects a declarative skin from <game-data>/skins/.
+            string? cliSkinArg = osu.Framework.Graphics.Declarative.DevTools.DeclarativeDevMode.ActiveSkinNameOrPath;
+            if (!string.IsNullOrWhiteSpace(cliSkinArg) && SkinManager.FindDeclarativeSkin(cliSkinArg) is { } cliSkin)
+                SkinManager.CurrentSkinInfo.Value = cliSkin;
+
             // Transfer any runtime changes back to configuration file.
             SkinManager.CurrentSkinInfo.ValueChanged += skin => configSkin.Value = skin.NewValue.ID.ToString();
 

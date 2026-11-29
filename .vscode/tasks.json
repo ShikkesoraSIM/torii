@@ -91,6 +91,51 @@
             "problemMatcher": "$msCompile"
         },
         {
+            "label": "Test: Declarative UI (game)",
+            "detail": "osu.Game.Tests: declarative CSS engine + main menu visual tests (headless)",
+            "type": "shell",
+            "command": "dotnet",
+            "args": [
+                "test",
+                "osu.Game.Tests",
+                "--filter",
+                "FullyQualifiedName~Declarative",
+                "-p:GenerateFullPaths=true",
+                "-verbosity:m"
+            ],
+            "group": "test",
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "Test: Declarative UI (framework)",
+            "detail": "osu.Framework.Tests: Razor renderer, CSS engine and value parsing",
+            "type": "shell",
+            "command": "dotnet",
+            "args": [
+                "test",
+                "${workspaceFolder}/../torii-framework/osu.Framework.Tests",
+                "--filter",
+                "FullyQualifiedName~osu.Framework.Tests.Declarative",
+                "-p:GenerateFullPaths=true",
+                "-verbosity:m"
+            ],
+            "group": "test",
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "Test: Declarative UI (all)",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "Test: Declarative UI (framework)",
+                "Test: Declarative UI (game)"
+            ],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
             "label": "Build benchmarks",
             "type": "shell",
             "command": "dotnet",

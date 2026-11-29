@@ -1,0 +1,37 @@
+@* Custom Component: <MenuButton>
+   Markup for a main menu button (port of MainMenuButton). Behaviour — state from the displayed menu state, sample,
+   flash, keyboard shortcut, beat-synced icon bounce — comes from MenuButtonBase; what the button is (label, icon, colour,
+   states it shows in, action) is set by the view that renders it.
+
+   A parallelogram (`bg`, a sheared container with a counter-sheared colour `fill`) plus `content` (icon + label).
+   CSS hooks:
+     MenuButton[state="expanded|contracted|contracted-slow|exploded"]
+     MenuButton[settled="true"]          – expanded for at least 500ms (hover-out then uses the elastic easing)
+     MenuButton[wedge="left|right|none"] – side carrying the extra wedge padding
+     MenuButton[variant="..."], --btn-accent *@
+
+@inherits MenuButtonBase
+
+<host id="@Id"
+      disabled="@Disabled"
+      variant="@VariantName"
+      state="@StateName"
+      settled="@(Settled ? "true" : "false")"
+      wedge="@Wedge"
+      style="--btn-accent: @Accent">
+
+    <!-- Only the sheared shape receives input (like MainMenuButton.ReceivePositionalInputAt). -->
+    <container part="bg" onclick="@HandleClick" onhover="@HandleHover">
+        <box part="fill" />
+        <box part="hover-layer" capture="@CaptureHoverLayer" />
+    </container>
+
+    <container part="content">
+        @if (!string.IsNullOrEmpty(Sublabel))
+        {
+            <span part="sublabel">@Sublabel</span>
+        }
+        <span part="label">@Label</span>
+        <icon part="icon" glyph="@DeclarativeValue.Of(Icon)" capture="@CaptureIcon" />
+    </container>
+</host>

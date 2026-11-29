@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
@@ -70,13 +71,27 @@ namespace osu.Game.Screens.Menu
                 return;
 
             var request = new GetMenuContentRequest();
-            Task.Run(request.Perform)
+            Task.Run(async () =>
+                {
+                    // Catch here rather than letting the task fault: the content is optional (and the endpoint may not exist),
+                    // and a faulted Task.Run makes debuggers stop on a "user-unhandled" exception every launch.
+                    try
+                    {
+                        await request.PerformAsync().ConfigureAwait(false);
+                        return true;
+                    }
+                    catch (Exception)
+                    {
+                        // The failure itself is logged by the framework's network logging.
+                        return false;
+                    }
+                })
                 .ContinueWith(r =>
                 {
                     if (!FetchOnlineContent)
                         return;
 
-                    if (r.IsCompletedSuccessfully)
+                    if (r.IsCompletedSuccessfully && r.GetResultSafely())
                     {
                         Schedule(() =>
                         {

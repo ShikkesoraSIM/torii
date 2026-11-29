@@ -1,0 +1,347 @@
+/* ============================================================================
+   Declarative Main Menu — base styles.
+
+   A faithful port of the original imperative menu (ButtonSystem, ButtonArea, MainMenuButton, OsuLogo).
+   Numbers come straight from the original constants:
+     BUTTON_WIDTH 140, WEDGE_WIDTH 20, BUTTON_AREA_HEIGHT 100, button shear WEDGE / height = 0.2,
+     logo texture 512 units, scaled 0.5 when tracked into the button flow,
+     logo slot in the flow = 256 * 0.74 = 189.44 units, flow overlap -WEDGE,
+     flow offset WEDGE * 2 - (BUTTON_WIDTH + 512 / 4) = -228 units from the screen centre.
+   Components are styled by tag name, attributes and ::part() — no global classes.
+   ============================================================================ */
+
+:root {
+    --wedge: 20px;
+    --btn-w: 140px;
+    --btn-h: 100px;
+    --btn-shear: 11.3099deg;      /* atan(0.2): osu shear factor 0.2 */
+
+    --logo-size: 512px;
+    --logo-x: -228px;
+    --logo-scale: 0.5;
+
+    /* Distance from the logo centre to each flow: half the logo slot minus the wedge overlap. */
+    --slot-half: 74.72px;         /* 189.44 / 2 - 20 */
+    --slot-half-hover: 84.19px;   /* the slot grows with the logo's 1.1x hover scale */
+
+    --bar-colour: #323232;        /* OsuColour.Gray(50) */
+}
+
+/* ── <MainMenuView> ── */
+MainMenuView,
+MainMenuView::part(parallax-stage) {
+    width: 100%;
+    height: 100%;
+}
+
+/* ButtonArea: fades in/out over 300ms */
+MainMenuView::part(bar) {
+    width: 100%;
+    height: var(--btn-h);
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    opacity: 0;
+    transition: opacity 300ms linear;
+}
+
+MainMenuView[bar="shown"]::part(bar) {
+    opacity: 1;
+}
+
+/* ButtonAreaBackground: twice the screen width, flattens (2, 0) when hidden */
+MainMenuView::part(bar-bg) {
+    width: 200%;
+    height: 100%;
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    background: var(--bar-colour);
+    transform: scale(2, 0);
+    transition: transform 300ms in-sine;
+}
+
+MainMenuView[bar="shown"]::part(bar-bg) {
+    transform: none;
+    transition: transform 400ms out-quint;
+}
+
+/* Everything in the bar is positioned relative to the logo's centre. */
+MainMenuView::part(logo-anchor) {
+    width: 100%;
+    height: 100%;
+    transform: translateX(var(--logo-x));
+}
+
+MainMenuView::part(left-group),
+MainMenuView::part(right-group) {
+    width: auto;
+    height: auto;
+    -osu-anchor: centre;
+    -osu-fill-direction: horizontal;
+    gap: 0 calc(-1 * var(--wedge));
+    /* Earlier buttons draw on top of later ones (FlowContainerWithOrigin uses reverse child order). */
+    -osu-draw-order: reverse;
+    transition: transform 500ms out-elastic;
+}
+
+MainMenuView::part(left-group) {
+    -osu-origin: centre-right;
+    transform: translateX(calc(-1 * var(--slot-half)));
+}
+
+MainMenuView::part(right-group) {
+    -osu-origin: centre-left;
+    transform: translateX(var(--slot-half));
+}
+
+MainMenuView[logo-hovered="true"]::part(left-group) {
+    transform: translateX(calc(-1 * var(--slot-half-hover)));
+}
+
+MainMenuView[logo-hovered="true"]::part(right-group) {
+    transform: translateX(var(--slot-half-hover));
+}
+
+/* ── <MenuButton> (MainMenuButton) ── */
+MenuButton {
+    --w: var(--btn-w);
+    width: auto;
+    height: auto;
+    opacity: 0;
+    transition: opacity 500ms linear;
+}
+
+MenuButton[wedge="left"],
+MenuButton[wedge="right"] {
+    --w: calc(var(--btn-w) + var(--wedge));
+}
+
+/* The parallelogram: a sheared, masked container whose width animates between states. */
+MenuButton::part(bg) {
+    width: 0;
+    height: var(--btn-h);
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    transform: skewX(var(--btn-shear));
+    -osu-masking: true;
+    box-shadow: 0 0 8px rgba(0, 0, 0, 0.2);
+    transition: width 500ms out-expo;
+}
+
+/* Colour fill: wide and counter-sheared, so the masked parent shows a clean parallelogram. */
+MenuButton::part(fill) {
+    width: 200%;
+    height: 100%;
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    background: var(--btn-accent);
+    transform: skewX(calc(-1 * var(--btn-shear)));
+}
+
+MenuButton::part(hover-layer) {
+    width: 100%;
+    height: 100%;
+    background: white;
+    -osu-blending: additive;
+    opacity: 0;
+    transition: opacity 1000ms out-quint;
+}
+
+MenuButton:active::part(hover-layer) {
+    opacity: 0.1;
+}
+
+/* Disabled (<skin-set ... Disabled="true">): greyed out, no hover growth or press highlight. */
+MenuButton:disabled::part(fill) {
+    background: #555555;
+}
+
+MenuButton:disabled::part(content) {
+    opacity: 0.6;
+}
+
+MenuButton:disabled:active::part(hover-layer) {
+    opacity: 0;
+}
+
+MenuButton[state="expanded"]:disabled:hover::part(bg) {
+    width: var(--w);
+}
+
+/* States (MainMenuButton.animateState) */
+MenuButton[state="expanded"] {
+    opacity: 1;
+    transition: opacity 83ms linear;
+}
+
+MenuButton[state="expanded"]::part(bg) {
+    width: var(--w);
+}
+
+MenuButton[state="expanded"][settled="true"]::part(bg) {
+    transition: width 500ms out-elastic;
+}
+
+MenuButton[state="expanded"]:hover::part(bg) {
+    width: calc(var(--w) * 1.5);
+    transition: width 500ms out-elastic;
+}
+
+MenuButton[state="contracted-slow"] {
+    transition: opacity 800ms linear;
+}
+
+MenuButton[state="contracted-slow"]::part(bg) {
+    transition: width 400ms in-sine;
+}
+
+MenuButton[state="exploded"] {
+    transition: opacity 150ms linear;
+}
+
+MenuButton[state="exploded"]::part(bg) {
+    width: calc(var(--w) * 2);
+    transition: width 200ms out-expo;
+}
+
+/* Icon + label */
+MenuButton::part(content) {
+    width: 100%;
+    height: 100%;
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    transition: opacity 150ms linear;
+}
+
+MenuButton[wedge="left"]::part(content) {
+    padding: 0 0 0 var(--wedge);
+}
+
+MenuButton[wedge="right"]::part(content) {
+    padding: 0 var(--wedge) 0 0;
+}
+
+MenuButton[state="contracted"]::part(content),
+MenuButton[state="contracted-slow"]::part(content) {
+    opacity: 0;
+}
+
+MenuButton::part(label) {
+    -osu-anchor: bottom-centre;
+    -osu-origin: bottom-centre;
+    margin: 0 0 7px -3px;
+    -osu-shadow: true;
+}
+
+MenuButton::part(sublabel) {
+    -osu-anchor: top-centre;
+    -osu-origin: top-centre;
+    margin: 6px 0 0 0;
+    font-size: 12px;
+    -osu-shadow: true;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+MenuButton::part(icon) {
+    width: 32px;
+    height: 32px;
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    margin: -4px 0 0 0;
+    -osu-shadow: true;
+}
+
+/* ── <CookieLogo> (OsuLogo) ── */
+CookieLogo {
+    width: var(--logo-size);
+    height: var(--logo-size);
+    -osu-anchor: centre;
+    -osu-origin: centre;
+    /* Returning to the centre: 150ms after the button area starts hiding, 800ms OutExpo. */
+    transition: transform 800ms out-expo 150ms;
+}
+
+CookieLogo:expanded {
+    transform: translateX(var(--logo-x)) scale(var(--logo-scale));
+    transition: transform 200ms in;
+}
+
+CookieLogo::part(hover),
+CookieLogo::part(drag),
+CookieLogo::part(bounce),
+CookieLogo::part(ripple-container),
+CookieLogo::part(ripple),
+CookieLogo::part(amplitude),
+CookieLogo::part(beat),
+CookieLogo::part(circle),
+CookieLogo::part(gradient),
+CookieLogo::part(triangles),
+CookieLogo::part(flash),
+CookieLogo::part(emblem),
+CookieLogo::part(impact),
+CookieLogo::part(impact-fill) {
+    width: 100%;
+    height: 100%;
+    -osu-anchor: centre;
+    -osu-origin: centre;
+}
+
+CookieLogo::part(hover) {
+    transition: transform 500ms out-elastic;
+}
+
+CookieLogo[hovered="true"]::part(hover) {
+    transform: scale(1.1);
+}
+
+CookieLogo::part(bounce) {
+    transition: transform 500ms out-elastic;
+}
+
+CookieLogo:active::part(bounce) {
+    transform: scale(0.9);
+    transition: transform 1000ms out;
+}
+
+/* Tier 2: shrinks slightly with loud audio (OsuLogo's amplitude container) */
+CookieLogo::part(amplitude) {
+    transform: scale(calc(1 - max(0, var(--track-amplitude) - 0.4) * 0.04));
+}
+
+CookieLogo::part(visualiser) {
+    width: 94%;
+    height: 94%;
+    -osu-anchor: centre;
+    -osu-origin: centre;
+}
+
+CookieLogo::part(circle) {
+    transform: scale(0.94);
+    border-radius: calc(var(--logo-size) / 2);
+    -osu-masking: true;
+}
+
+CookieLogo::part(gradient) {
+    background: linear-gradient(to bottom, #e8524a, #4b2e83);
+}
+
+CookieLogo::part(flash) {
+    background: white;
+    -osu-blending: additive;
+    opacity: 0;
+}
+
+CookieLogo::part(ripple) {
+    -osu-blending: additive;
+    opacity: 0;
+}
+
+CookieLogo::part(impact) {
+    border: 10px solid white;
+    border-radius: calc(var(--logo-size) / 2);
+    -osu-masking: true;
+    opacity: 0;
+}
+
+CookieLogo::part(impact-fill) {
+    background: transparent;
+}

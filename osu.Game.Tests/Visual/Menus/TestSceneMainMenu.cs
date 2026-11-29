@@ -38,7 +38,7 @@ namespace osu.Game.Tests.Visual.Menus
         public void TestDailyChallenge()
         {
             AddStep("don't fetch online content", () => onlineMenuBanner.FetchOnlineContent = false);
-            AddStep("disable return to top on idle", () => Game.ChildrenOfType<ButtonSystem>().Single().ReturnToTopOnIdle = false);
+            AddStep("disable return to top on idle", () => Game.ChildrenOfType<Screens.Menu.Declarative.DeclarativeMainMenuHost>().Single().ReturnToTopOnIdle = false);
             AddStep("set up API", () => ((DummyAPIAccess)API).HandleRequest = req =>
             {
                 switch (req)
@@ -83,7 +83,7 @@ namespace osu.Game.Tests.Visual.Menus
         public void TestOnlineMenuBannerTrusted()
         {
             AddStep("don't fetch online content", () => onlineMenuBanner.FetchOnlineContent = false);
-            AddStep("disable return to top on idle", () => Game.ChildrenOfType<ButtonSystem>().Single().ReturnToTopOnIdle = false);
+            AddStep("disable return to top on idle", () => Game.ChildrenOfType<Screens.Menu.Declarative.DeclarativeMainMenuHost>().Single().ReturnToTopOnIdle = false);
             AddStep("set online content", () => onlineMenuBanner.Current.Value = new APIMenuContent
             {
                 Images = new[]
@@ -114,7 +114,7 @@ namespace osu.Game.Tests.Visual.Menus
         public void TestOnlineMenuBannerUntrustedDomain()
         {
             AddStep("don't fetch online content", () => onlineMenuBanner.FetchOnlineContent = false);
-            AddStep("disable return to top on idle", () => Game.ChildrenOfType<ButtonSystem>().Single().ReturnToTopOnIdle = false);
+            AddStep("disable return to top on idle", () => Game.ChildrenOfType<Screens.Menu.Declarative.DeclarativeMainMenuHost>().Single().ReturnToTopOnIdle = false);
             AddStep("set online content", () => onlineMenuBanner.Current.Value = new APIMenuContent
             {
                 Images = new[]

@@ -445,6 +445,9 @@ namespace osu.Desktop
             string gameName = effectiveBaseGameName;
             bool tournamentClient = false;
 
+            // Torii: --skin-dev enables Declarative Skin Dev Mode (live CSS/Razor/skin hot-reload + DrawVisualiser DOM tab).
+            osu.Framework.Graphics.Declarative.DevTools.DeclarativeDevMode.ParseCommandLineArgs(args);
+
             // Torii: --vr presents through an OpenXR runtime (SteamVR; or e.g. Monado, which simulates a headset) instead of the window.
             // The game switches in and out of this mode by restarting itself (see DesktopVRModeControl).
             bool vr = args.Contains(DesktopVRModeControl.VR_ARGUMENT);

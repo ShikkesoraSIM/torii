@@ -1,0 +1,178 @@
+@* Custom Component: <CookieLogo>
+   Declarative port of OsuLogo, with the same container nesting:
+     hover (CSS: scale 1.1 while hovered) > drag (C#: rubber-band drag) > bounce (CSS: :active press)
+       > ripple-container > ripple                       (C#: beat ripple)
+       > amplitude (CSS: live --track-amplitude) > beat (C#: beat pulse)
+           > visualiser, circle [gradient, triangles, flash], emblem, impact
+   Tier 1 (CSS): hover / press / expanded transitions. Tier 2: --track-amplitude.
+   Tier 3 (C#): beat pulse, ripple, kiai flash, heartbeat samples, click flash, impact ring, drag. *@
+
+@implements IDisposable
+
+<host state:expanded="@Expanded" hovered="@(hovered ? "true" : "false")">
+    <container part="hover">
+        <container part="drag" capture="@((Action<Drawable>)(d => dragWrapper = d))">
+            <container part="bounce">
+                <container part="ripple-container">
+                    <sprite part="ripple" src="Torii/cookie" capture="@((Action<Drawable>)(d => ripple = d))" />
+                </container>
+
+                <container part="amplitude" capture="@((Action<Drawable>)(d => amplitudeContainer = d))">
+                    <container part="beat" capture="@((Action<Drawable>)(d => beatContainer = d))">
+                        <procedural part="visualiser" drawable="@DeclarativeValue.Of(visualiser)" />
+
+                        <!-- Only the circle receives input (like OsuLogo.ReceivePositionalInputAt). -->
+                        <container part="circle"
+                                   onclick="@((Action)handleClick)"
+                                   onhover="@((Action<bool>)handleHover)"
+                                   ondrag="@((Action<Vector2>)handleDrag)"
+                                   ondragend="@((Action)handleDragEnd)">
+                            <box part="gradient" />
+                            <procedural part="triangles" drawable="@DeclarativeValue.Of(triangles)" />
+                            <box part="flash" capture="@((Action<Drawable>)(d => flashLayer = d))" />
+                        </container>
+
+                        <sprite part="emblem" src="Torii/cookie" />
+
+                        <container part="impact" capture="@((Action<Drawable>)(d => impactRing = d))">
+                            <box part="impact-fill" />
+                        </container>
+                    </container>
+                </container>
+            </container>
+        </container>
+    </container>
+</host>
+
+@code {
+    private const double early_activation = 60;
+    private const float visualiser_default_alpha = 0.5f;
+
+    [Inject] private DeclarativeMenuController Controller { get; set; } = null!;
+    [Inject] private MenuBeatSource BeatSource { get; set; } = null!;
+
+    /// <summary>Whether the logo is tracked into the button bar (vs. centred).</summary>
+    [Parameter] public bool Expanded { get; set; }
+
+    /// <summary>Raised when the logo is clicked; the view decides what that means.</summary>
+    [Parameter] public Action? Clicked { get; set; }
+
+    /// <summary>Raised when the logo's hover state changes (the view uses it to make room in the button bar).</summary>
+    [Parameter] public Action<bool>? HoverChanged { get; set; }
+
+    private bool hovered;
+
+    private readonly MenuLogoVisualisation visualiser = new MenuLogoVisualisation
+    {
+        RelativeSizeAxes = Axes.Both,
+        Anchor = Anchor.Centre,
+        Origin = Anchor.Centre,
+        Alpha = visualiser_default_alpha,
+    };
+
+    private readonly LogoTriangles triangles = new LogoTriangles();
+
+    private Drawable? dragWrapper;
+    private Drawable? ripple;
+    private Drawable? amplitudeContainer;
+    private Drawable? beatContainer;
+    private Drawable? flashLayer;
+    private Drawable? impactRing;
+
+    protected override void OnInitialized()
+    {
+        BeatSource.Beat += onBeat;
+        Controller.StateTransitioned += onStateTransitioned;
+    }
+
+    private void onBeat(MenuBeat beat)
+    {
+        if (beat.BeatIndex < 0 || beatContainer == null || ripple == null)
+            return;
+
+        float amplitudeAdjust = Math.Min(1, 0.4f + beat.Amplitude);
+        double beatLength = beat.BeatLength;
+
+        if (hovered)
+        {
+            bool downbeat = beat.BeatIndex % beat.TimeSignatureNumerator == 0;
+            beatContainer.Delay(early_activation).Schedule(() => Controller.PlayLogoBeatSample(downbeat));
+        }
+
+        beatContainer
+            .ScaleTo(1 - 0.02f * amplitudeAdjust, early_activation, Easing.Out).Then()
+            .ScaleTo(1, beatLength * 2, Easing.OutQuint);
+
+        var amplitudeScale = amplitudeContainer?.Scale ?? Vector2.One;
+
+        ripple.ClearTransforms();
+        ripple
+            .ScaleTo(amplitudeScale)
+            .ScaleTo(amplitudeScale * (1 + 0.04f * amplitudeAdjust), beatLength, Easing.OutQuint)
+            .FadeTo(0.15f * amplitudeAdjust).FadeOut(beatLength, Easing.OutQuint);
+
+        if (beat.Kiai && flashLayer != null && flashLayer.Alpha < 0.4f)
+        {
+            flashLayer.ClearTransforms();
+            flashLayer
+                .FadeTo(0.2f * amplitudeAdjust, early_activation, Easing.Out).Then()
+                .FadeOut(beatLength);
+
+            visualiser.ClearTransforms();
+            visualiser
+                .FadeTo(visualiser_default_alpha * 1.8f * amplitudeAdjust, early_activation, Easing.Out).Then()
+                .FadeTo(visualiser_default_alpha, beatLength);
+        }
+
+        beatContainer.Delay(early_activation).Schedule(() => triangles.OnBeat(amplitudeAdjust, beat.Kiai));
+    }
+
+    private void onStateTransitioned(ButtonSystemState previous, ButtonSystemState next)
+    {
+        // Impact ring when the logo lands in its slot (OsuLogo.Impact, 200ms after leaving Initial).
+        if (previous != ButtonSystemState.Initial || next is not (ButtonSystemState.TopLevel or ButtonSystemState.Play) || impactRing == null)
+            return;
+
+        impactRing.ClearTransforms();
+        impactRing.Delay(200).FadeOutFromOne(250, Easing.In);
+        impactRing.Delay(200).ScaleTo(OsuLogo.SCALE_ADJUST).ScaleTo(1.12f, 250);
+    }
+
+    private void handleHover(bool isHovered)
+    {
+        hovered = isHovered;
+        HoverChanged?.Invoke(isHovered);
+        StateHasChanged();
+    }
+
+    private void handleClick()
+    {
+        if (flashLayer != null)
+        {
+            flashLayer.ClearTransforms();
+            flashLayer.Alpha = 0.4f;
+            flashLayer.FadeOut(1500, Easing.OutExpo);
+        }
+
+        Clicked?.Invoke();
+    }
+
+    private void handleDrag(Vector2 delta)
+    {
+        // Diminish the drag distance as we go further to simulate a "rubber band" feeling.
+        float len = delta.Length;
+        Vector2 change = len <= 0 ? Vector2.Zero : delta * (MathF.Pow(len, 0.6f) / len);
+        dragWrapper?.MoveTo(change);
+    }
+
+    private void handleDragEnd()
+    {
+        dragWrapper?.MoveTo(Vector2.Zero, 800, Easing.OutElastic);
+    }
+
+    public void Dispose()
+    {
+        BeatSource.Beat -= onBeat;
+        Controller.StateTransitioned -= onStateTransitioned;
+    }
+}
