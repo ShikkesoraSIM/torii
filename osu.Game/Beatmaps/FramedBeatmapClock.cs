@@ -53,7 +53,7 @@ namespace osu.Game.Beatmaps
         [Resolved]
         private AudioManager audioManager { get; set; } = null!;
 
-        private Bindable<bool> experimentalAudio = null!;
+        private IBindable<bool> experimentalAudio = null!;
         private Bindable<bool> exclusiveAudio = null!;
         private IBindable<double> outputLatency = null!;
 
@@ -110,14 +110,15 @@ namespace osu.Game.Beatmaps
                 userAudioOffset = config.GetBindable<double>(OsuSetting.AudioOffset);
                 userAudioOffset.BindValueChanged(offset => userGlobalOffsetClock.Offset = offset.NewValue, true);
 
-                experimentalAudio = audioManager.UseExperimentalWasapi.GetBoundCopy();
-                experimentalAudio.BindValueChanged(_ => updatePlatformOffset());
+                experimentalAudio = audioManager.EffectiveUseExperimentalWasapi.GetBoundCopy();
+                experimentalAudio.BindValueChanged(_ => Scheduler.AddOnce(updatePlatformOffset));
 
                 exclusiveAudio = audioManager.UseExclusiveWasapi.GetBoundCopy();
-                exclusiveAudio.BindValueChanged(_ => updatePlatformOffset());
+                exclusiveAudio.BindValueChanged(_ => Scheduler.AddOnce(updatePlatformOffset));
 
                 outputLatency = audioManager.OutputLatency.GetBoundCopy();
-                outputLatency.BindValueChanged(_ => updatePlatformOffset(), true);
+                outputLatency.BindValueChanged(_ => Scheduler.AddOnce(updatePlatformOffset));
+                updatePlatformOffset();
 
                 // TODO: this doesn't update when using ChangeSource() to change beatmap.
                 beatmapOffsetSubscription = realm.SubscribeToPropertyChanged(
@@ -165,10 +166,12 @@ namespace osu.Game.Beatmaps
             switch (RuntimeInfo.OS)
             {
                 case RuntimeInfo.Platform.Windows:
-                    // Baseline calibrated to match osu! WASAPI Exclusive (~-10ms internal offset),
-                    // then automatically shifted by any extra Shared/Legacy ring-buffer latency.
+                    // Baseline calibrated to match WASAPI Exclusive (-10ms internal offset),
+                    // shifted by extra Shared ring-buffer latency, or legacy base offset when falling back from WASAPI.
                     const double windows_exclusive_baseline = WINDOWS_BASE_AUDIO_OFFSET + WINDOWS_EXPERIMENTAL_AUDIO_OFFSET; // -10ms
-                    platformOffsetClock.Offset = windows_exclusive_baseline - extraBufferDelayMs;
+                    platformOffsetClock.Offset = audioManager.EffectiveUseExperimentalWasapi.Value
+                        ? windows_exclusive_baseline - extraBufferDelayMs
+                        : WINDOWS_BASE_AUDIO_OFFSET;
                     return;
 
                 default:
