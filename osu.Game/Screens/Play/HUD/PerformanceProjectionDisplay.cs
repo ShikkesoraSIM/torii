@@ -15,6 +15,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
+using osu.Game.Overlays;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
@@ -82,7 +83,22 @@ namespace osu.Game.Screens.Play.HUD
         [Resolved]
         private BeatmapDifficultyCache difficultyCache { get; set; } = null!;
 
+        [Resolved(canBeNull: true)]
+        private OverlayColourProvider? colourProvider { get; set; }
+
         private IBindable<bool> ppDevVariantEnabled = null!;
+        private ModSettingChangeTracker? modSettingChangeTracker;
+
+        /// <summary>
+        /// Whether to show the pp-dev variant badge above the projections.
+        /// Set to <see langword="false"/> when embedded inside Song Select.
+        /// </summary>
+        public bool ShowVariantBadge { get; set; } = true;
+
+        /// <summary>
+        /// Compact Song Select styling (muted accuracy header + bold numeric PP value, 100% highlighted).
+        /// </summary>
+        public bool CompactSongSelectStyle { get; set; }
 
         private readonly CancellationTokenSource cancellationSource = new CancellationTokenSource();
         private CancellationTokenSource projectionCalculationSource = new CancellationTokenSource();
@@ -149,27 +165,37 @@ namespace osu.Game.Screens.Play.HUD
             {
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Vertical,
-                Spacing = new Vector2(0, 2),
-                Children = new Drawable[]
-                {
-                    variantBadge = new Container
+                Spacing = new Vector2(0, ShowVariantBadge ? 2 : 0),
+                Children = ShowVariantBadge
+                    ? new Drawable[]
                     {
-                        AutoSizeAxes = Axes.Both,
-                        Alpha = 0,
-                        Child = new OsuSpriteText
+                        variantBadge = new Container
                         {
-                            Font = OsuFont.GetFont(size: 11, weight: FontWeight.SemiBold),
-                            Text = "pp-dev",
-                            Colour = new osuTK.Graphics.Color4(151, 255, 187, 255),
+                            AutoSizeAxes = Axes.Both,
+                            Alpha = 0,
+                            Child = new OsuSpriteText
+                            {
+                                Font = OsuFont.GetFont(size: 11, weight: FontWeight.SemiBold),
+                                Text = "pp-dev",
+                                Colour = new osuTK.Graphics.Color4(151, 255, 187, 255),
+                            }
+                        },
+                        projections = new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Spacing = new Vector2(CompactSongSelectStyle ? 10 : 10, 0),
                         }
-                    },
-                    projections = new FillFlowContainer
-                    {
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Horizontal,
-                        Spacing = new Vector2(10, 0),
                     }
-                }
+                    : new Drawable[]
+                    {
+                        projections = new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Spacing = new Vector2(CompactSongSelectStyle ? 10 : 10, 0),
+                        }
+                    }
             };
 
             // These can all fire together during load / ruleset / mod changes.
@@ -283,7 +309,19 @@ namespace osu.Game.Screens.Play.HUD
 
             if (gameplayState == null && modsBindable != null)
             {
-                modsBindable.BindValueChanged(_ => queueProjectionReload(), true);
+                modsBindable.BindValueChanged(m =>
+                {
+                    modSettingChangeTracker?.Dispose();
+                    modSettingChangeTracker = null;
+
+                    if (m.NewValue != null && m.NewValue.Any())
+                    {
+                        modSettingChangeTracker = new ModSettingChangeTracker(m.NewValue);
+                        modSettingChangeTracker.SettingChanged += _ => queueProjectionReload();
+                    }
+
+                    queueProjectionReload();
+                }, true);
             }
 
             if (gameplayState != null)
@@ -293,7 +331,7 @@ namespace osu.Game.Screens.Play.HUD
         private void updateUI(double maxPP)
         {
             projections.Clear();
-            variantBadge.FadeTo(ppDevVariantEnabled.Value ? 1 : 0, 120, Easing.OutQuint);
+            variantBadge?.FadeTo(ShowVariantBadge && ppDevVariantEnabled.Value ? 1 : 0, 120, Easing.OutQuint);
 
             var accuracySettings = new Dictionary<double, Bindable<bool>>
             {
@@ -317,25 +355,37 @@ namespace osu.Game.Screens.Play.HUD
                 double multiplier = Math.Pow(acc / 100.0, 3.0);
                 double projected = Math.Max(0, Math.Round(maxPP * multiplier, MidpointRounding.AwayFromZero));
 
+                bool isMaxAcc = acc >= 100;
+
                 projections.Add(new FillFlowContainer
                 {
                     AutoSizeAxes = Axes.Both,
                     Direction = FillDirection.Vertical,
-                    Spacing = new Vector2(0, -2),
+                    Spacing = new Vector2(0, CompactSongSelectStyle ? -1 : -2),
                     Children = new Drawable[]
                     {
                         new OsuSpriteText
                         {
-                            Anchor = Anchor.TopLeft,
-                            Origin = Anchor.TopLeft,
-                            Font = OsuFont.Numeric.With(size: 14, weight: FontWeight.Bold),
+                            Anchor = CompactSongSelectStyle ? Anchor.TopCentre : Anchor.TopLeft,
+                            Origin = CompactSongSelectStyle ? Anchor.TopCentre : Anchor.TopLeft,
+                            Font = CompactSongSelectStyle
+                                ? OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold)
+                                : OsuFont.Numeric.With(size: 14, weight: FontWeight.Bold),
+                            Colour = CompactSongSelectStyle
+                                ? (isMaxAcc ? (colourProvider?.Highlight1 ?? osuTK.Graphics.Color4.White) : (colourProvider?.Content2 ?? osuTK.Graphics.Color4.LightGray))
+                                : osuTK.Graphics.Color4.White,
                             Text = $"{acc:0}%"
                         },
                         new OsuSpriteText
                         {
-                            Anchor = Anchor.TopLeft,
-                            Origin = Anchor.TopLeft,
-                            Font = OsuFont.Numeric.With(size: 14, weight: FontWeight.Bold),
+                            Anchor = CompactSongSelectStyle ? Anchor.TopCentre : Anchor.TopLeft,
+                            Origin = CompactSongSelectStyle ? Anchor.TopCentre : Anchor.TopLeft,
+                            Font = CompactSongSelectStyle
+                                ? OsuFont.Numeric.With(size: 13, weight: FontWeight.Bold)
+                                : OsuFont.Numeric.With(size: 14, weight: FontWeight.Bold),
+                            Colour = CompactSongSelectStyle
+                                ? (colourProvider?.Content1 ?? osuTK.Graphics.Color4.White)
+                                : osuTK.Graphics.Color4.White,
                             Text = $"{projected:N0}pp"
                         },
                     }
@@ -345,6 +395,7 @@ namespace osu.Game.Screens.Play.HUD
 
         protected override void Dispose(bool isDisposing)
         {
+            modSettingChangeTracker?.Dispose();
             debouncedProjectionReload?.Cancel();
             cancellationSource.Cancel();
             lock (projectionCalculationLock)

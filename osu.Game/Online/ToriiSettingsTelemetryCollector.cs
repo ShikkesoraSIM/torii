@@ -146,6 +146,7 @@ namespace osu.Game.Online
                 ["classic_fonts"] = getOptionalBool(config, "ToriiStableUIFonts"),
                 ["results_v2"] = config.Get<bool>(OsuSetting.UseV2ResultsScreen),
                 ["unslanted_song_select"] = config.Get<bool>(OsuSetting.UnslantedSongSelectUI),
+                ["slanted_song_select"] = config.Get<bool>(OsuSetting.SlantedSongSelectUI),
                 ["cycle_skins_favourites_only"] = config.Get<bool>(OsuSetting.CycleSkinsThroughFavoritesOnly),
                 ["custom_ui_hue_enabled"] = getOptionalBool(config, "CustomUIHueEnabled"),
                 ["server_pulse_enabled"] = getOptionalBool(config, "ToriiServerPulseEnabled"),

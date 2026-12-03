@@ -40,6 +40,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
         {
         }
 
+        protected override Skill[] FilterStrainGraphSkills(Skill[] skills) =>
+            skills.Where(s => s is not Stamina stamina || !stamina.SingleColourStamina).ToArray();
+
         protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
         {
             isConvert = beatmap.BeatmapInfo.Ruleset.OnlineID == 0;

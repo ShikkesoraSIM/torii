@@ -18,6 +18,7 @@ namespace osu.Game.Screens.Footer
     public partial class ScreenBackButton : ShearedButton
     {
         public const float BUTTON_WIDTH = 240;
+        public const float STRAIGHT_BUTTON_WIDTH = 116;
 
         public sealed override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
         {
@@ -32,17 +33,20 @@ namespace osu.Game.Screens.Footer
             return inputRectangle.Contains(ToLocalSpace(screenSpacePos));
         }
 
+        private FillFlowContainer contentFlow = null!;
+
         [BackgroundDependencyLoader]
         private void load()
         {
-            Width = BUTTON_WIDTH;
+            bool compactStraight = OsuColour.UsesToriiSongSelect && !OsuGame.IsSlanted;
+            Width = compactStraight ? STRAIGHT_BUTTON_WIDTH : BUTTON_WIDTH;
 
-            ButtonContent.Child = new FillFlowContainer
+            ButtonContent.Child = contentFlow = new FillFlowContainer
             {
-                X = -10f,
+                X = compactStraight ? 0f : -10f,
                 RelativeSizeAxes = Axes.Both,
                 Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(20f, 0f),
+                Spacing = new Vector2(compactStraight ? 8f : 20f, 0f),
                 Children = new Drawable[]
                 {
                     new SpriteIcon
@@ -66,6 +70,20 @@ namespace osu.Game.Screens.Footer
             DarkerColour = Color4Extensions.FromHex("#DE31AE");
             LighterColour = Color4Extensions.FromHex("#FF86DD");
             TextColour = Color4.White;
+        }
+
+        internal void SetSlantedLayout(bool slanted)
+        {
+            bool compactStraight = OsuColour.UsesToriiSongSelect && !slanted;
+            Width = compactStraight ? STRAIGHT_BUTTON_WIDTH : BUTTON_WIDTH;
+            Shear = slanted ? OsuGame.DEFAULT_SHEAR : Vector2.Zero;
+            if (ButtonContent != null)
+                ButtonContent.Shear = slanted ? -OsuGame.DEFAULT_SHEAR : Vector2.Zero;
+            if (contentFlow != null)
+            {
+                contentFlow.X = compactStraight ? 0f : -10f;
+                contentFlow.Spacing = new Vector2(compactStraight ? 8f : 20f, 0f);
+            }
         }
     }
 }

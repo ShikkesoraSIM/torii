@@ -51,7 +51,7 @@ namespace osu.Game.Screens.Select
 
         private ModSettingChangeTracker? settingChangeTracker;
 
-        private BeatmapSetOnlineStatusPill statusPill = null!;
+        private BeatmapSetOnlineStatusPill? statusPill;
         private OsuHoverContainer titleLink = null!;
         private MarqueeContainer titleLabel = null!;
         private OsuHoverContainer artistLink = null!;
@@ -60,10 +60,12 @@ namespace osu.Game.Screens.Select
         internal string DisplayedTitle { get; private set; } = string.Empty;
         internal string DisplayedArtist { get; private set; } = string.Empty;
 
-        private StatisticPlayCount playCount = null!;
+        private StatisticPlayCount? playCount;
         private FavouriteButton favouriteButton = null!;
         private Statistic lengthStatistic = null!;
         private Statistic bpmStatistic = null!;
+        private StatsToggleButton? statsToggleButton;
+        private ToriiDifficultyDisplay? toriiDifficultyDisplay;
 
         [Resolved]
         private ISongSelect? songSelect { get; set; }
@@ -74,6 +76,10 @@ namespace osu.Game.Screens.Select
         [Resolved]
         private RealmAccess realm { get; set; } = null!;
 
+        [Resolved]
+        private OsuConfigManager config { get; set; } = null!;
+
+        private Bindable<bool>? statsExpanded;
         private FillFlowContainer statisticsFlow = null!;
 
         public BeatmapTitleWedge()
@@ -88,100 +94,229 @@ namespace osu.Game.Screens.Select
             Masking = true;
             CornerRadius = corner_radius;
 
-            InternalChildren = new Drawable[]
+            if (OsuColour.UsesToriiSongSelect)
             {
-                new WedgeBackground { Glass = true }, // torii dark glass
-                new FillFlowContainer
+                InternalChildren = new Drawable[]
                 {
-                    RelativeSizeAxes = Axes.X,
-                    AutoSizeAxes = Axes.Y,
-                    Direction = FillDirection.Vertical,
-                    Padding = new MarginPadding
+                    new WedgeBackground { Glass = true }, // torii dark glass
+                    new FillFlowContainer
                     {
-                        Top = SongSelect.WEDGE_CONTENT_MARGIN + TopPadding,
-                        Left = SongSelect.WEDGE_CONTENT_MARGIN
-                    },
-                    Spacing = new Vector2(0f, 4f),
-                    Children = new Drawable[]
-                    {
-                        new ShearAligningWrapper(statusPill = new BeatmapSetOnlineStatusPill
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Vertical,
+                        Padding = new MarginPadding
                         {
-                            Shear = -OsuGame.SHEAR,
-                            ShowUnknownStatus = true,
-                            TextSize = OsuFont.Style.Caption1.Size,
-                            TextPadding = new MarginPadding { Horizontal = 6, Vertical = 1 },
-                        }),
-                        new ShearAligningWrapper(new Container
+                            Top = SongSelect.WEDGE_CONTENT_MARGIN + TopPadding,
+                            Left = SongSelect.WEDGE_CONTENT_MARGIN,
+                        },
+                        Spacing = new Vector2(0f, 4f),
+                        Children = new Drawable[]
                         {
-                            Shear = -OsuGame.SHEAR,
-                            RelativeSizeAxes = Axes.X,
-                            Height = OsuFont.Style.Title.Size,
-                            Margin = new MarginPadding { Bottom = -4f },
-                            Child = titleLink = new OsuHoverContainer
+                            new ShearAligningWrapper(new Container
                             {
+                                Shear = -OsuGame.SHEAR,
+                                RelativeSizeAxes = Axes.X,
+                                Height = OsuFont.Style.Title.Size,
+                                Padding = new MarginPadding { Right = 14f },
+                                Margin = new MarginPadding { Bottom = -4f },
+                                Child = titleLink = new OsuHoverContainer
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Child = titleLabel = new MarqueeContainer
+                                    {
+                                        OverflowSpacing = 50,
+                                    }
+                                }
+                            }),
+                            new ShearAligningWrapper(new Container
+                            {
+                                Shear = -OsuGame.SHEAR,
+                                RelativeSizeAxes = Axes.X,
+                                Height = OsuFont.Style.Heading2.Size,
+                                Padding = new MarginPadding { Right = 14f },
+                                Margin = new MarginPadding { Left = 1f },
+                                Child = artistLink = new OsuHoverContainer
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Child = artistLabel = new MarqueeContainer
+                                    {
+                                        OverflowSpacing = 50,
+                                    }
+                                }
+                            }),
+                            new ShearAligningWrapper(new Container
+                            {
+                                Shear = -OsuGame.SHEAR,
+                                RelativeSizeAxes = Axes.X,
+                                Height = 28,
+                                Padding = new MarginPadding { Right = OsuGame.IsSlanted ? 14f : 9f },
+                                Margin = new MarginPadding { Top = 2f, Bottom = 6f },
+                                Children = new Drawable[]
+                                {
+                                    statisticsFlow = new FillFlowContainer
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        AutoSizeAxes = Axes.X,
+                                        Height = 28,
+                                        Direction = FillDirection.Horizontal,
+                                        Spacing = new Vector2(8f, 0f),
+                                        Children = new Drawable[]
+                                        {
+                                            favouriteButton = new FavouriteButton
+                                            {
+                                                Anchor = Anchor.CentreLeft,
+                                                Origin = Anchor.CentreLeft,
+                                            },
+                                            lengthStatistic = new Statistic(OsuIcon.Clock)
+                                            {
+                                                Anchor = Anchor.CentreLeft,
+                                                Origin = Anchor.CentreLeft,
+                                            },
+                                            bpmStatistic = new Statistic(OsuIcon.Metronome)
+                                            {
+                                                Anchor = Anchor.CentreLeft,
+                                                Origin = Anchor.CentreLeft,
+                                                TooltipText = BeatmapsetsStrings.ShowStatsBpm,
+                                            },
+                                        },
+                                    },
+                                    statsToggleButton = new StatsToggleButton
+                                    {
+                                        Anchor = Anchor.CentreRight,
+                                        Origin = Anchor.CentreRight,
+                                        Action = () =>
+                                        {
+                                            if (statsExpanded != null)
+                                                statsExpanded.Value = !statsExpanded.Value;
+                                        },
+                                    },
+                                },
+                            }),
+                            new ShearAligningWrapper(new Container
+                            {
+                                Shear = -OsuGame.SHEAR,
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
-                                Child = titleLabel = new MarqueeContainer
-                                {
-                                    OverflowSpacing = 50,
-                                }
-                            }
-                        }),
-                        new ShearAligningWrapper(new Container
+                                Margin = new MarginPadding { Left = -SongSelect.WEDGE_CONTENT_MARGIN },
+                                Padding = new MarginPadding { Right = -SongSelect.WEDGE_CONTENT_MARGIN },
+                                Child = toriiDifficultyDisplay = new ToriiDifficultyDisplay(),
+                            }),
+                        },
+                    }
+                };
+            }
+            else
+            {
+                InternalChildren = new Drawable[]
+                {
+                    new WedgeBackground { Glass = true }, // torii dark glass
+                    new FillFlowContainer
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Vertical,
+                        Padding = new MarginPadding
                         {
-                            Shear = -OsuGame.SHEAR,
-                            RelativeSizeAxes = Axes.X,
-                            Height = OsuFont.Style.Heading2.Size,
-                            Margin = new MarginPadding { Left = 1f },
-                            Child = artistLink = new OsuHoverContainer
+                            Top = SongSelect.WEDGE_CONTENT_MARGIN + TopPadding,
+                            Left = SongSelect.WEDGE_CONTENT_MARGIN
+                        },
+                        Spacing = new Vector2(0f, 4f),
+                        Children = new Drawable[]
+                        {
+                            new ShearAligningWrapper(statusPill = new BeatmapSetOnlineStatusPill
                             {
+                                Shear = -OsuGame.SHEAR,
+                                ShowUnknownStatus = true,
+                                TextSize = OsuFont.Style.Caption1.Size,
+                                TextPadding = new MarginPadding { Horizontal = 6, Vertical = 1 },
+                            }),
+                            new ShearAligningWrapper(new Container
+                            {
+                                Shear = -OsuGame.SHEAR,
+                                RelativeSizeAxes = Axes.X,
+                                Height = OsuFont.Style.Title.Size,
+                                Margin = new MarginPadding { Bottom = -4f },
+                                Child = titleLink = new OsuHoverContainer
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Child = titleLabel = new MarqueeContainer
+                                    {
+                                        OverflowSpacing = 50,
+                                    }
+                                }
+                            }),
+                            new ShearAligningWrapper(new Container
+                            {
+                                Shear = -OsuGame.SHEAR,
+                                RelativeSizeAxes = Axes.X,
+                                Height = OsuFont.Style.Heading2.Size,
+                                Margin = new MarginPadding { Left = 1f },
+                                Child = artistLink = new OsuHoverContainer
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Child = artistLabel = new MarqueeContainer
+                                    {
+                                        OverflowSpacing = 50,
+                                    }
+                                }
+                            }),
+                            new ShearAligningWrapper(statisticsFlow = new FillFlowContainer
+                            {
+                                Shear = -OsuGame.SHEAR,
+                                AutoSizeAxes = Axes.X,
+                                Height = 30,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(2f, 0f),
+                                Children = new Drawable[]
+                                {
+                                    playCount = new StatisticPlayCount(background: true, leftPadding: SongSelect.WEDGE_CONTENT_MARGIN, minSize: 50f)
+                                    {
+                                        Margin = new MarginPadding { Left = -SongSelect.WEDGE_CONTENT_MARGIN },
+                                    },
+                                    favouriteButton = new FavouriteButton(),
+                                    lengthStatistic = new Statistic(OsuIcon.Clock),
+                                    bpmStatistic = new Statistic(OsuIcon.Metronome)
+                                    {
+                                        TooltipText = BeatmapsetsStrings.ShowStatsBpm,
+                                        Margin = new MarginPadding { Left = 5f },
+                                    },
+                                },
+                            }),
+                            new ShearAligningWrapper(new Container
+                            {
+                                Shear = -OsuGame.SHEAR,
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
-                                Child = artistLabel = new MarqueeContainer
-                                {
-                                    OverflowSpacing = 50,
-                                }
-                            }
-                        }),
-                        new ShearAligningWrapper(statisticsFlow = new FillFlowContainer
-                        {
-                            Shear = -OsuGame.SHEAR,
-                            AutoSizeAxes = Axes.X,
-                            Height = 30,
-                            Direction = FillDirection.Horizontal,
-                            Spacing = new Vector2(2f, 0f),
-                            Children = new Drawable[]
-                            {
-                                playCount = new StatisticPlayCount(background: true, leftPadding: SongSelect.WEDGE_CONTENT_MARGIN, minSize: 50f)
-                                {
-                                    Margin = new MarginPadding { Left = -SongSelect.WEDGE_CONTENT_MARGIN },
-                                },
-                                favouriteButton = new FavouriteButton(),
-                                lengthStatistic = new Statistic(OsuIcon.Clock),
-                                bpmStatistic = new Statistic(OsuIcon.Metronome)
-                                {
-                                    TooltipText = BeatmapsetsStrings.ShowStatsBpm,
-                                    Margin = new MarginPadding { Left = 5f },
-                                },
-                            },
-                        }),
-                        new ShearAligningWrapper(new Container
-                        {
-                            Shear = -OsuGame.SHEAR,
-                            RelativeSizeAxes = Axes.X,
-                            AutoSizeAxes = Axes.Y,
-                            Margin = new MarginPadding { Left = -SongSelect.WEDGE_CONTENT_MARGIN },
-                            Padding = new MarginPadding { Right = -SongSelect.WEDGE_CONTENT_MARGIN },
-                            Child = new DifficultyDisplay(),
-                        }),
-                    },
-                }
-            };
+                                Margin = new MarginPadding { Left = -SongSelect.WEDGE_CONTENT_MARGIN },
+                                Padding = new MarginPadding { Right = -SongSelect.WEDGE_CONTENT_MARGIN },
+                                Child = new DifficultyDisplay(),
+                            }),
+                        },
+                    }
+                };
+            }
         }
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
+
+            if (statsToggleButton != null && toriiDifficultyDisplay != null)
+            {
+                statsExpanded = config.GetBindable<bool>(OsuSetting.SongSelectStatsPinned);
+                statsExpanded.BindValueChanged(e =>
+                {
+                    statsToggleButton.SetExpanded(e.NewValue, instant: false);
+                    toriiDifficultyDisplay.SetExpanded(e.NewValue, instant: false);
+                });
+                statsToggleButton.SetExpanded(statsExpanded.Value, instant: true);
+                toriiDifficultyDisplay.SetExpanded(statsExpanded.Value, instant: true);
+            }
 
             working.BindValueChanged(_ => updateDisplay());
             ruleset.BindValueChanged(_ => updateDisplay());
@@ -220,7 +355,8 @@ namespace osu.Game.Screens.Select
             var metadata = working.Value.Metadata;
             var beatmapInfo = working.Value.BeatmapInfo;
 
-            statusPill.Status = beatmapInfo.Status;
+            if (statusPill != null)
+                statusPill.Status = beatmapInfo.Status;
 
             var titleText = new RomanisableString(metadata.TitleUnicode, metadata.Title);
             titleLabel.CreateContent = () => new OsuSpriteText
@@ -268,43 +404,45 @@ namespace osu.Game.Screens.Select
 
             if (onlineLookupResult.Value?.Status != SongSelect.BeatmapSetLookupStatus.Completed)
             {
-                playCount.Value = null;
+                if (playCount != null)
+                    playCount.Value = null;
                 favouriteButton.SetLoading();
             }
             else
             {
-                var onlineBeatmap = onlineLookupResult.Value.Result?.Beatmaps.SingleOrDefault(b => b.OnlineID == working.Value.BeatmapInfo.OnlineID);
-                playCount.Value = new StatisticPlayCount.Data(onlineBeatmap?.PlayCount ?? -1, onlineBeatmap?.UserPlayCount ?? -1);
+                if (playCount != null)
+                {
+                    var onlineBeatmap = onlineLookupResult.Value.Result?.Beatmaps.SingleOrDefault(b => b.OnlineID == working.Value.BeatmapInfo.OnlineID);
+                    playCount.Value = new StatisticPlayCount.Data(onlineBeatmap?.PlayCount ?? -1, onlineBeatmap?.UserPlayCount ?? -1);
+                }
+
                 favouriteButton.SetBeatmapSet(onlineLookupResult.Value.Result);
 
-                onlineDisplayCancellationSource = new CancellationTokenSource();
-                var token = onlineDisplayCancellationSource.Token;
-
-                // the online fetch may have also updated the beatmap's status.
-                // this needs to be checked against the *local* beatmap model rather than the online one, because it's not known here whether the status change has occurred or not
-                // (think scenarios like the beatmap being locally modified).
-                // it also has to be handled explicitly like this because the working beatmap's `BeatmapInfo` will not receive these updates due to being detached
-                // (and because of https://github.com/ppy/osu/blob/4b73afd1957a9161e2956fc4191c8114d9958372/osu.Game/Screens/SelectV2/SongSelect.cs#L487-L488
-                // which prevents working beatmap refetches caused by changes to the realm model of perceived low importance).
-                realm.RunAsync(r =>
+                if (statusPill != null)
                 {
-                    var refetchedBeatmap = r.Find<BeatmapInfo>(working.Value.BeatmapInfo.ID);
-                    return refetchedBeatmap?.Status;
-                }, token).ContinueWith(t =>
-                {
-                    var status = t.GetResultSafely();
+                    onlineDisplayCancellationSource = new CancellationTokenSource();
+                    var token = onlineDisplayCancellationSource.Token;
 
-                    if (status != null)
+                    realm.RunAsync(r =>
                     {
-                        Schedule(() =>
-                        {
-                            if (token.IsCancellationRequested)
-                                return;
+                        var refetchedBeatmap = r.Find<BeatmapInfo>(working.Value.BeatmapInfo.ID);
+                        return refetchedBeatmap?.Status;
+                    }, token).ContinueWith(t =>
+                    {
+                        var status = t.GetResultSafely();
 
-                            statusPill.Status = status.Value;
-                        });
-                    }
-                }, token);
+                        if (status != null)
+                        {
+                            Schedule(() =>
+                            {
+                                if (token.IsCancellationRequested)
+                                    return;
+
+                                statusPill.Status = status.Value;
+                            });
+                        }
+                    }, token);
+                }
             }
         }
 

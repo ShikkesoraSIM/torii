@@ -10,6 +10,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
 using osu.Game.Configuration;
+using osu.Game.Graphics;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Localisation;
@@ -23,14 +24,15 @@ namespace osu.Game.Screens.Select
     {
         public partial class Header : CompositeDrawable
         {
-            private WedgeSelector<Selection> tabControl = null!;
-            private FillFlowContainer leaderboardControls = null!;
+            private readonly Bindable<Selection> toriiType = new Bindable<Selection>(Selection.Ranking);
+            private WedgeSelector<Selection>? tabControl;
+            private FillFlowContainer? leaderboardControls;
 
             private ShearedDropdown<BeatmapLeaderboardScope> scopeDropdown = null!;
             private ShearedDropdown<LeaderboardSortMode> sortDropdown = null!;
             private ShearedToggleButton selectedModsToggle = null!;
 
-            public IBindable<Selection> Type => tabControl.Current;
+            public IBindable<Selection> Type => tabControl != null ? tabControl.Current : toriiType;
 
             public IBindable<BeatmapLeaderboardScope> Scope => scopeDropdown.Current;
 
@@ -45,65 +47,132 @@ namespace osu.Game.Screens.Select
             [BackgroundDependencyLoader]
             private void load(OsuConfigManager config)
             {
-                InternalChildren = new Drawable[]
+                if (OsuColour.UsesToriiSongSelect)
                 {
-                    new Container
+                    bool slanted = OsuGame.IsSlanted;
+                    float gap = slanted ? 6f : 8f;
+
+                    InternalChildren = new Drawable[]
                     {
-                        RelativeSizeAxes = Axes.Both,
-                        Padding = new MarginPadding { Left = SongSelect.WEDGE_CONTENT_MARGIN, Right = 5f },
-                        Children = new Drawable[]
+                        new Container
                         {
-                            tabControl = new WedgeSelector<Selection>(20f)
+                            RelativeSizeAxes = Axes.Both,
+                            Padding = new MarginPadding
                             {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                Width = 200,
-                                Height = 22,
-                                Margin = new MarginPadding { Top = 2f },
-                                IsSwitchable = true,
+                                Left = SongSelect.WEDGE_CONTENT_MARGIN,
+                                Right = slanted ? 5f : 9f,
                             },
-                            leaderboardControls = new FillFlowContainer
+                            Child = new GridContainer
                             {
-                                Anchor = Anchor.CentreRight,
-                                Origin = Anchor.CentreRight,
+                                Anchor = Anchor.Centre,
+                                Origin = Anchor.Centre,
                                 RelativeSizeAxes = Axes.X,
-                                Height = 30,
-                                Spacing = new Vector2(5f, 0f),
-                                Direction = FillDirection.Horizontal,
-                                Padding = new MarginPadding { Left = 258 },
-                                Children = new Drawable[]
+                                Height = 30f,
+                                RowDimensions = new[] { new Dimension(GridSizeMode.Absolute, 30f) },
+                                ColumnDimensions = new[]
                                 {
-                                    selectedModsToggle = new ShearedToggleButton
+                                    new Dimension(),
+                                    new Dimension(GridSizeMode.Absolute, gap),
+                                    new Dimension(),
+                                    new Dimension(GridSizeMode.Absolute, gap),
+                                    new Dimension(GridSizeMode.AutoSize),
+                                },
+                                Content = new[]
+                                {
+                                    new Drawable[]
                                     {
-                                        Anchor = Anchor.CentreRight,
-                                        Origin = Anchor.CentreRight,
-                                        AutoSizeAxes = Axes.X,
-                                        Text = UserInterfaceStrings.SelectedMods,
-                                        Height = 30f,
-                                        // Eyeballed to make spacing match. Because shear is silly and implemented in different ways between dropdown and button.
-                                        Margin = new MarginPadding { Left = -9.2f },
-                                    },
-                                    sortDropdown = new ShearedDropdown<LeaderboardSortMode>(BeatmapLeaderboardWedgeStrings.Sort)
-                                    {
-                                        Anchor = Anchor.TopRight,
-                                        Origin = Anchor.TopRight,
-                                        RelativeSizeAxes = Axes.X,
-                                        Width = 0.4f,
-                                        Items = Enum.GetValues<LeaderboardSortMode>(),
-                                    },
-                                    scopeDropdown = new ScopeDropdown
-                                    {
-                                        Anchor = Anchor.TopRight,
-                                        Origin = Anchor.TopRight,
-                                        RelativeSizeAxes = Axes.X,
-                                        Width = 0.4f,
-                                        Current = { Value = BeatmapLeaderboardScope.Global },
+                                        scopeDropdown = new ScopeDropdown
+                                        {
+                                            Anchor = Anchor.TopLeft,
+                                            Origin = Anchor.TopLeft,
+                                            RelativeSizeAxes = Axes.X,
+                                            Current = { Value = BeatmapLeaderboardScope.Global },
+                                        },
+                                        Empty(),
+                                        sortDropdown = new ShearedDropdown<LeaderboardSortMode>(BeatmapLeaderboardWedgeStrings.Sort)
+                                        {
+                                            Anchor = Anchor.TopLeft,
+                                            Origin = Anchor.TopLeft,
+                                            RelativeSizeAxes = Axes.X,
+                                            Items = Enum.GetValues<LeaderboardSortMode>(),
+                                        },
+                                        Empty(),
+                                        selectedModsToggle = new ShearedToggleButton
+                                        {
+                                            Anchor = Anchor.TopRight,
+                                            Origin = Anchor.TopRight,
+                                            AutoSizeAxes = Axes.X,
+                                            Text = UserInterfaceStrings.SelectedMods,
+                                            Height = 30f,
+                                        },
                                     },
                                 },
                             },
                         },
-                    },
-                };
+                    };
+                }
+                else
+                {
+                    InternalChildren = new Drawable[]
+                    {
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Padding = new MarginPadding { Left = SongSelect.WEDGE_CONTENT_MARGIN, Right = 5f },
+                            Children = new Drawable[]
+                            {
+                                tabControl = new WedgeSelector<Selection>(20f)
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Width = 200,
+                                    Height = 22,
+                                    Margin = new MarginPadding { Top = 2f },
+                                    IsSwitchable = true,
+                                },
+                                leaderboardControls = new FillFlowContainer
+                                {
+                                    Anchor = Anchor.CentreRight,
+                                    Origin = Anchor.CentreRight,
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 30,
+                                    Spacing = new Vector2(5f, 0f),
+                                    Direction = FillDirection.Horizontal,
+                                    Padding = new MarginPadding { Left = 258 },
+                                    Children = new Drawable[]
+                                    {
+                                        selectedModsToggle = new ShearedToggleButton
+                                        {
+                                            Anchor = Anchor.CentreRight,
+                                            Origin = Anchor.CentreRight,
+                                            AutoSizeAxes = Axes.X,
+                                            Text = UserInterfaceStrings.SelectedMods,
+                                            Height = 30f,
+                                            // Eyeballed to make spacing match. Because shear is silly and implemented in different ways between dropdown and button.
+                                            Margin = new MarginPadding { Left = -9.2f },
+                                        },
+                                        sortDropdown = new ShearedDropdown<LeaderboardSortMode>(BeatmapLeaderboardWedgeStrings.Sort)
+                                        {
+                                            Anchor = Anchor.TopRight,
+                                            Origin = Anchor.TopRight,
+                                            RelativeSizeAxes = Axes.X,
+                                            Width = 0.4f,
+                                            Items = Enum.GetValues<LeaderboardSortMode>(),
+                                        },
+                                        scopeDropdown = new ScopeDropdown
+                                        {
+                                            Anchor = Anchor.TopRight,
+                                            Origin = Anchor.TopRight,
+                                            RelativeSizeAxes = Axes.X,
+                                            Width = 0.4f,
+                                            Current = { Value = BeatmapLeaderboardScope.Global },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    };
+                }
 
                 config.BindWith(OsuSetting.BeatmapDetailTab, configDetailTab);
                 config.BindWith(OsuSetting.BeatmapLeaderboardSortMode, configLeaderboardSortMode);
@@ -121,16 +190,23 @@ namespace osu.Game.Screens.Select
                     updateConfigDetailTab();
                 });
 
-                tabControl.Current.Value = configDetailTab.Value == BeatmapDetailTab.Details ? Selection.Details : Selection.Ranking;
-                bool tabInitialised = false;
-                tabControl.Current.BindValueChanged(v =>
+                if (tabControl != null && leaderboardControls != null)
                 {
-                    leaderboardControls.FadeTo(v.NewValue == Selection.Ranking ? 1 : 0, 300, Easing.OutQuint);
+                    tabControl.Current.Value = configDetailTab.Value == BeatmapDetailTab.Details ? Selection.Details : Selection.Ranking;
+                    bool tabInitialised = false;
+                    tabControl.Current.BindValueChanged(v =>
+                    {
+                        leaderboardControls.FadeTo(v.NewValue == Selection.Ranking ? 1 : 0, 300, Easing.OutQuint);
+                        updateConfigDetailTab();
+                        if (tabInitialised)
+                            Online.ToriiUxTelemetry.Record(v.NewValue == Selection.Details ? "ss.tab.details" : "ss.tab.ranking");
+                    }, true);
+                    tabInitialised = true;
+                }
+                else
+                {
                     updateConfigDetailTab();
-                    if (tabInitialised)
-                        Online.ToriiUxTelemetry.Record(v.NewValue == Selection.Details ? "ss.tab.details" : "ss.tab.ranking");
-                }, true);
-                tabInitialised = true;
+                }
 
                 selectedModsToggle.Active.BindValueChanged(e =>
                 {
@@ -166,19 +242,10 @@ namespace osu.Game.Screens.Select
 
             private void updateConfigDetailTab()
             {
-                switch (tabControl.Current.Value)
-                {
-                    case Selection.Details:
-                        configDetailTab.Value = BeatmapDetailTab.Details;
-                        return;
-
-                    case Selection.Ranking:
-                        configDetailTab.Value = mapLeaderboardScopeToDetailTab(scopeDropdown.Current.Value);
-                        return;
-
-                    default:
-                        throw new ArgumentOutOfRangeException(nameof(tabControl.Current.Value), tabControl.Current.Value, null);
-                }
+                if (tabControl != null && tabControl.Current.Value == Selection.Details)
+                    configDetailTab.Value = BeatmapDetailTab.Details;
+                else
+                    configDetailTab.Value = mapLeaderboardScopeToDetailTab(scopeDropdown.Current.Value);
             }
 
             private static BeatmapLeaderboardScope? tryMapDetailTabToLeaderboardScope(BeatmapDetailTab tab)
