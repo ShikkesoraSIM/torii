@@ -4,6 +4,7 @@
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 
 namespace osu.Game.Screens.Select
@@ -70,6 +71,23 @@ namespace osu.Game.Screens.Select
 
         private void updateDisplay()
         {
+            if (OsuColour.UsesToriiSongSelect)
+            {
+                if (currentContent != null)
+                    return;
+
+                currentContent = new BeatmapLeaderboardWedge
+                {
+                    Scope = { BindTarget = header.Scope },
+                    Sorting = { BindTarget = header.Sorting },
+                    FilterBySelectedMods = { BindTarget = header.FilterBySelectedMods },
+                };
+
+                contentContainer.Add(currentContent);
+                currentContent.Show();
+                return;
+            }
+
             if (currentContent != null)
             {
                 currentContent.Hide();

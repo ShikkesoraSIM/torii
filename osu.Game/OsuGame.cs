@@ -120,32 +120,36 @@ namespace osu.Game
         protected const float SIDE_OVERLAY_OFFSET_RATIO = 0.05f;
 
         /// <summary>
-        /// The default shear factor applied to most components of the game.
-        /// Components read it indirectly through <see cref="SHEAR"/>, which can
-        /// swap to <see cref="Vector2.Zero"/> when the user toggles
-        /// <c>OsuSetting.UnslantedSongSelectUI</c> for a clean rectangular layout.
-        /// Don't use this constant directly except inside the <see cref="SHEAR"/>
-        /// getter; the indirection is what makes the toggle work.
+        /// The classic diagonal shear factor applied when <c>OsuSetting.SlantedSongSelectUI</c> is enabled.
+        /// Components read it indirectly through <see cref="SHEAR"/>, which defaults to
+        /// <see cref="Vector2.Zero"/> for a clean straight layout.
         /// </summary>
         public static readonly Vector2 DEFAULT_SHEAR = new Vector2(0.2f, 0);
 
         /// <summary>
-        /// A common shear factor applied to most components of the game.
-        /// Returns <see cref="DEFAULT_SHEAR"/> normally; returns
-        /// <see cref="Vector2.Zero"/> when the user has opted in to the
-        /// strictly-vertical song select layout via
-        /// <c>OsuSetting.UnslantedSongSelectUI</c>. Components that already
-        /// constructed with the previous shear keep that shear until they're
-        /// rebuilt — re-entering song select suffices, no full restart needed.
+        /// A common shear factor applied to Song Select and footer components.
+        /// Returns <see cref="Vector2.Zero"/> by default for a clean rectangular layout; returns
+        /// <see cref="DEFAULT_SHEAR"/> when the user opts in to slanted UI via
+        /// <c>OsuSetting.SlantedSongSelectUI</c>.
         /// </summary>
-        public static Vector2 SHEAR { get; private set; } = new Vector2(0.2f, 0);
+        public static Vector2 SHEAR { get; private set; } = DEFAULT_SHEAR;
 
         /// <summary>
-        /// Switch <see cref="SHEAR"/> between the default sheared vector and
-        /// <see cref="Vector2.Zero"/>. Subsequent component construction reads the
+        /// Whether the slanted Song Select / footer geometry is currently active.
+        /// </summary>
+        public static bool IsSlanted => SHEAR.X != 0;
+
+        /// <summary>
+        /// Switch <see cref="SHEAR"/> between <see cref="DEFAULT_SHEAR"/> (slanted) and
+        /// <see cref="Vector2.Zero"/> (straight). Subsequent component construction reads the
         /// new value; existing drawables keep the value they captured.
         /// </summary>
-        public static void SetUnslantedUI(bool unslanted) => SHEAR = unslanted ? Vector2.Zero : DEFAULT_SHEAR;
+        public static void SetSlantedUI(bool slanted) => SHEAR = slanted ? DEFAULT_SHEAR : Vector2.Zero;
+
+        /// <summary>
+        /// Backwards-compatible inverse wrapper around <see cref="SetSlantedUI"/>.
+        /// </summary>
+        public static void SetUnslantedUI(bool unslanted) => SetSlantedUI(!unslanted);
 
         /// <summary>
         /// For elements placed close to the screen edge, this is the margin to leave to the edge.
@@ -338,6 +342,7 @@ namespace osu.Game
         private Bindable<bool> applySafeAreaConsiderations;
 
         private Bindable<bool> unslantedSongSelectUI;
+        private Bindable<bool> slantedSongSelectUI;
 
         private Bindable<float> uiScale;
 
@@ -688,15 +693,20 @@ namespace osu.Game
             applySafeAreaConsiderations = LocalConfig.GetBindable<bool>(OsuSetting.SafeAreaConsiderations);
             applySafeAreaConsiderations.BindValueChanged(apply => SafeAreaContainer.SafeAreaOverrideEdges = apply.NewValue ? SafeAreaOverrideEdges : Edges.All, true);
 
-            // Wire the strictly-vertical (un-sheared) song select toggle.
-            // SetUnslantedUI flips OsuGame.SHEAR between DEFAULT_SHEAR and
-            // Vector2.Zero; components reading the property at construction time
-            // pick up the new value when next built (re-entering song select is
-            // enough, no full app restart required). Solo se fuerza on para grayscale
-            // (fsyori), cuyo look de esquinas cuadradas choca con el slant. Glass NO se
-            // fuerza: arranca slanted como el lazer normal y respeta este toggle.
-            unslantedSongSelectUI = LocalConfig.GetBindable<bool>(OsuSetting.UnslantedSongSelectUI);
-            unslantedSongSelectUI.BindValueChanged(v => SetUnslantedUI(v.NewValue || OsuColour.UsesFlatLayout), true);
+            if (OsuColour.UsesToriiSongSelect)
+            {
+                // Torii theme defaults to a straight (non-slanted) Song Select layout.
+                // Opting into SlantedSongSelectUI restores DEFAULT_SHEAR and slanted offsets.
+                slantedSongSelectUI = LocalConfig.GetBindable<bool>(OsuSetting.SlantedSongSelectUI);
+                slantedSongSelectUI.BindValueChanged(v => SetSlantedUI(v.NewValue), true);
+            }
+            else
+            {
+                // Other themes (Torii Legacy, Grayscale, Midnight) preserve their original behaviour:
+                // slanted by default (except Grayscale which forces flat) with opt-in UnslantedSongSelectUI.
+                unslantedSongSelectUI = LocalConfig.GetBindable<bool>(OsuSetting.UnslantedSongSelectUI);
+                unslantedSongSelectUI.BindValueChanged(v => SetUnslantedUI(v.NewValue || OsuColour.UsesFlatLayout), true);
+            }
         }
 
         private ExternalLinkOpener externalLinkOpener;

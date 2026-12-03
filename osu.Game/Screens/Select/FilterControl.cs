@@ -18,6 +18,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Collections;
 using osu.Game.Configuration;
 using osu.Game.Database;
+using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
@@ -44,7 +45,8 @@ namespace osu.Game.Screens.Select
         public IBindable<BeatmapSetInfo?> ScopedBeatmapSet { get; } = new Bindable<BeatmapSetInfo?>();
 
         private SongSelectSearchTextBox searchTextBox = null!;
-        private ShearedToggleButton showConvertedBeatmapsButton = null!;
+        private ShearedToggleButton? showConvertedBeatmapsButton;
+        private readonly Bindable<bool> showConvertedBeatmaps = new Bindable<bool>();
         private DifficultyRangeSlider difficultyRangeSlider = null!;
         private ShearedDropdown<SortMode> sortDropdown = null!;
         private ShearedDropdown<GroupModeDropdownItem> groupDropdown = null!;
@@ -96,6 +98,9 @@ namespace osu.Game.Screens.Select
             Shear = OsuGame.SHEAR;
             Margin = new MarginPadding { Top = -corner_radius, Right = -40 };
 
+            bool toriiTheme = OsuColour.UsesToriiSongSelect;
+            bool toriiStraight = toriiTheme && !OsuGame.IsSlanted;
+
             InternalChildren = new Drawable[]
             {
                 new Container
@@ -115,7 +120,13 @@ namespace osu.Game.Screens.Select
                     RelativeSizeAxes = Axes.X,
                     AutoSizeAxes = Axes.Y,
                     Direction = FillDirection.Vertical,
-                    Padding = new MarginPadding { Top = corner_radius + 5, Bottom = 2, Right = 40f, Left = 2f },
+                    Padding = new MarginPadding
+                    {
+                        Top = corner_radius + (toriiStraight ? 6f : 5f),
+                        Bottom = toriiStraight ? 6f : 2f,
+                        Right = 40f,
+                        Left = toriiStraight ? 8f : 2f,
+                    },
                     Children = new Drawable[]
                     {
                         new ReverseChildIDFillFlowContainer<Drawable>
@@ -138,54 +149,74 @@ namespace osu.Game.Screens.Select
                                         ScopedBeatmapSet = { BindTarget = ScopedBeatmapSet },
                                     },
                                 },
-                                new GridContainer
-                                {
-                                    RelativeSizeAxes = Axes.X,
-                                    AutoSizeAxes = Axes.Y,
-                                    Shear = -OsuGame.SHEAR,
-                                    RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
-                                    ColumnDimensions = new[]
+                                toriiTheme
+                                    ? new Container
                                     {
-                                        new Dimension(),
-                                        new Dimension(GridSizeMode.Absolute), // can probably be removed?
-                                        new Dimension(GridSizeMode.AutoSize),
-                                    },
-                                    Content = new[]
-                                    {
-                                        new[]
+                                        RelativeSizeAxes = Axes.X,
+                                        AutoSizeAxes = Axes.Y,
+                                        Shear = -OsuGame.SHEAR,
+                                        Child = difficultyRangeSlider = new DifficultyRangeSlider
                                         {
-                                            difficultyRangeSlider = new DifficultyRangeSlider
-                                            {
-                                                RelativeSizeAxes = Axes.X,
-                                                MinRange = 0.1f,
-                                            },
-                                            Empty(),
-                                            showConvertedBeatmapsButton = new ShearedToggleButton
-                                            {
-                                                Anchor = Anchor.Centre,
-                                                Origin = Anchor.Centre,
-                                                AutoSizeAxes = Axes.X,
-                                                Text = UserInterfaceStrings.ShowConverts,
-                                                Height = 30f,
-                                            },
+                                            RelativeSizeAxes = Axes.X,
+                                            MinRange = 0.1f,
                                         },
                                     }
-                                },
+                                    : new GridContainer
+                                    {
+                                        RelativeSizeAxes = Axes.X,
+                                        AutoSizeAxes = Axes.Y,
+                                        Shear = -OsuGame.SHEAR,
+                                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                                        ColumnDimensions = new[]
+                                        {
+                                            new Dimension(),
+                                            new Dimension(GridSizeMode.Absolute),
+                                            new Dimension(GridSizeMode.AutoSize),
+                                        },
+                                        Content = new[]
+                                        {
+                                            new Drawable[]
+                                            {
+                                                difficultyRangeSlider = new DifficultyRangeSlider
+                                                {
+                                                    RelativeSizeAxes = Axes.X,
+                                                    MinRange = 0.1f,
+                                                },
+                                                Empty(),
+                                                showConvertedBeatmapsButton = new ShearedToggleButton
+                                                {
+                                                    Anchor = Anchor.Centre,
+                                                    Origin = Anchor.Centre,
+                                                    AutoSizeAxes = Axes.X,
+                                                    Text = UserInterfaceStrings.ShowConverts,
+                                                    Height = 30f,
+                                                },
+                                            },
+                                        },
+                                    },
                                 new GridContainer
                                 {
                                     RelativeSizeAxes = Axes.X,
                                     Height = 30,
                                     Shear = -OsuGame.SHEAR,
-                                    RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
-                                    ColumnDimensions = new[]
-                                    {
-                                        new Dimension(maxSize: 180),
-                                        new Dimension(GridSizeMode.Absolute, 5),
-                                        new Dimension(maxSize: 180),
-                                        new Dimension(GridSizeMode.Absolute, 5),
-                                        new Dimension(),
-                                        new Dimension(GridSizeMode.AutoSize),
-                                    },
+                                    RowDimensions = new[] { new Dimension(GridSizeMode.Absolute, 30) },
+                                    ColumnDimensions = toriiStraight
+                                        ? new[]
+                                        {
+                                            new Dimension(GridSizeMode.Relative, 0.30f),
+                                            new Dimension(GridSizeMode.Absolute, 6),
+                                            new Dimension(GridSizeMode.Relative, 0.30f),
+                                            new Dimension(GridSizeMode.Absolute, 6),
+                                            new Dimension(),
+                                        }
+                                        : new[]
+                                        {
+                                            new Dimension(maxSize: 180),
+                                            new Dimension(GridSizeMode.Absolute, 5),
+                                            new Dimension(maxSize: 180),
+                                            new Dimension(GridSizeMode.Absolute, 5),
+                                            new Dimension(),
+                                        },
                                     Content = new[]
                                     {
                                         new[]
@@ -228,7 +259,9 @@ namespace osu.Game.Screens.Select
 
             difficultyRangeSlider.LowerBound = config.GetBindable<double>(OsuSetting.DisplayStarsMinimum);
             difficultyRangeSlider.UpperBound = config.GetBindable<double>(OsuSetting.DisplayStarsMaximum);
-            config.BindWith(OsuSetting.ShowConvertedBeatmaps, showConvertedBeatmapsButton.Active);
+            config.BindWith(OsuSetting.ShowConvertedBeatmaps, showConvertedBeatmaps);
+            if (showConvertedBeatmapsButton != null)
+                showConvertedBeatmapsButton.Active.BindTo(showConvertedBeatmaps);
             config.BindWith(OsuSetting.SongSelectSortingMode, sortDropdown.Current);
             config.BindWith(OsuSetting.SongSelectCollectionFilter, configCollectionFilter);
 
@@ -331,11 +364,7 @@ namespace osu.Game.Screens.Select
             difficultyRangeSlider.LowerBound.BindValueChanged(_ => debouncedUpdateCriteria(isMin: true));
             difficultyRangeSlider.UpperBound.BindValueChanged(_ => debouncedUpdateCriteria(isMin: false));
 
-            showConvertedBeatmapsButton.Active.BindValueChanged(e =>
-            {
-                Online.ToriiUxTelemetry.Record(e.NewValue ? "ss.filter.show_converts_on" : "ss.filter.show_converts_off");
-                updateCriteria();
-            });
+            showConvertedBeatmaps.BindValueChanged(_ => updateCriteria());
             sortDropdown.Current.BindValueChanged(e =>
             {
                 Online.ToriiUxTelemetry.RecordSlug("ss.sort.", e.NewValue.ToString());
@@ -429,7 +458,7 @@ namespace osu.Game.Screens.Select
                 SelectedBeatmapSet = ScopedBeatmapSet.Value,
                 Sort = sortDropdown.Current.Value,
                 Group = groupDropdown.Current.Value?.Value ?? GroupMode.None,
-                AllowConvertedBeatmaps = showConvertedBeatmapsButton.Active.Value,
+                AllowConvertedBeatmaps = showConvertedBeatmaps.Value,
                 Ruleset = ruleset.Value,
                 // Filtering runs on a background thread, so mods are copied to keep their settings fixed for the whole operation.
                 Mods = mods.Value.Select(m => m.DeepClone()).ToArray(),

@@ -6,6 +6,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Localisation;
 using osu.Game.Configuration;
+using osu.Game.Graphics;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Localisation;
 using osu.Game.Overlays.Mods.Input;
@@ -50,21 +51,44 @@ namespace osu.Game.Overlays.Settings.Sections.UserInterface
                     Caption = GameplaySettingsStrings.BackgroundBlur,
                     Current = config.GetBindable<bool>(OsuSetting.SongSelectBackgroundBlur),
                 }),
-                // Strictly-vertical song select layout. The game shears most
-                // components by OsuGame.SHEAR (0.2f, 0); flipping this to true
-                // makes OsuGame.SHEAR return Vector2.Zero so wedges, leaderboard
-                // rows, dropdowns and the metadata panel render rectangular.
-                // Takes effect on next entry to song select (no app restart).
-                new SettingsItemV2(new FormCheckBox
+            };
+
+            if (OsuColour.UsesToriiSongSelect)
+            {
+                AddRange(new Drawable[]
+                {
+                    new SettingsItemV2(new FormCheckBox
+                    {
+                        Caption = UserInterfaceStrings.SlantedSongSelectUI,
+                        HintText = UserInterfaceStrings.SlantedSongSelectUIDescription,
+                        Current = config.GetBindable<bool>(OsuSetting.SlantedSongSelectUI),
+                    })
+                    {
+                        Keywords = new[] { "slant", "slanted", "shear", "vertical", "rectangular", "diagonal" },
+                    },
+                    new SettingsItemV2(new FormCheckBox
+                    {
+                        Caption = UserInterfaceStrings.SongSelectShowPerformanceProjection,
+                        HintText = UserInterfaceStrings.SongSelectShowPerformanceProjectionDescription,
+                        Current = config.GetBindable<bool>(OsuSetting.SongSelectShowPerformanceProjection),
+                    })
+                    {
+                        Keywords = new[] { "pp", "performance", "projection", "stats", "accuracy" },
+                    },
+                });
+            }
+            else
+            {
+                Add(new SettingsItemV2(new FormCheckBox
                 {
                     Caption = UserInterfaceStrings.UnslantedSongSelectUI,
                     HintText = UserInterfaceStrings.UnslantedSongSelectUIDescription,
                     Current = config.GetBindable<bool>(OsuSetting.UnslantedSongSelectUI),
                 })
                 {
-                    Keywords = new[] { "slant", "slanted", "shear", "vertical", "rectangular", "diagonal" },
-                },
-            };
+                    Keywords = new[] { "slant", "slanted", "unslant", "shear", "vertical", "rectangular" },
+                });
+            }
         }
     }
 }

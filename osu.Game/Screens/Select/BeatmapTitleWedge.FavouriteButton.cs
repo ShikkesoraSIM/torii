@@ -33,9 +33,10 @@ namespace osu.Game.Screens.Select
         public partial class FavouriteButton : OsuClickableContainer
         {
             private readonly BindableBool isFavourite = new BindableBool();
+            private readonly bool iconOnly = OsuColour.UsesToriiSongSelect;
 
             private Box background = null!;
-            private OsuSpriteText valueText = null!;
+            private OsuSpriteText? valueText;
             private LoadingSpinner loadingSpinner = null!;
             private Box hoverLayer = null!;
             private HeartIcon icon = null!;
@@ -55,11 +56,14 @@ namespace osu.Game.Screens.Select
             [Resolved]
             private INotificationOverlay? notifications { get; set; }
 
-            internal LocalisableString Text => valueText.Text;
+            internal LocalisableString Text => valueText?.Text ?? string.Empty;
 
             public FavouriteButton()
             {
-                AutoSizeAxes = Axes.Both;
+                if (iconOnly)
+                    Size = new Vector2(34f, 26f);
+                else
+                    AutoSizeAxes = Axes.Both;
             }
 
             [BackgroundDependencyLoader]
@@ -69,83 +73,129 @@ namespace osu.Game.Screens.Select
                 CornerRadius = 5;
                 Shear = OsuGame.SHEAR;
 
-                AddRange(new Drawable[]
+                if (iconOnly)
                 {
-                    background = new Box
+                    AddRange(new Drawable[]
                     {
-                        RelativeSizeAxes = Axes.Both,
-                        Colour = Color4.Black.Opacity(0.2f),
-                    },
-                    new FillFlowContainer
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Horizontal,
-                        Margin = new MarginPadding { Left = 10, Right = 10, Vertical = 5f },
-                        Spacing = new Vector2(4f, 0f),
-                        Shear = -OsuGame.SHEAR,
-                        Children = new Drawable[]
+                        background = new Box
                         {
-                            icon = new HeartIcon
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = Color4.Black.Opacity(0.2f),
+                        },
+                        new Container
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            RelativeSizeAxes = Axes.Both,
+                            Shear = -OsuGame.SHEAR,
+                            Children = new Drawable[]
                             {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                Size = new Vector2(OsuFont.Style.Heading2.Size),
-                            },
-                            new Container
-                            {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                AutoSizeAxes = Axes.X,
-                                Height = 20,
-                                Children = new Drawable[]
+                                icon = new HeartIcon
                                 {
-                                    loadingSpinner = new LoadingSpinner
+                                    Anchor = Anchor.Centre,
+                                    Origin = Anchor.Centre,
+                                    Size = new Vector2(15f),
+                                    Alpha = 0,
+                                },
+                                loadingSpinner = new LoadingSpinner
+                                {
+                                    Anchor = Anchor.Centre,
+                                    Origin = Anchor.Centre,
+                                    Size = new Vector2(12f),
+                                    State = { Value = Visibility.Visible },
+                                },
+                            },
+                        },
+                        hoverLayer = new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Alpha = 0,
+                            Colour = Colour4.White.Opacity(0.1f),
+                            Blending = BlendingParameters.Additive,
+                        },
+                    });
+                }
+                else
+                {
+                    AddRange(new Drawable[]
+                    {
+                        background = new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = Color4.Black.Opacity(0.2f),
+                        },
+                        new FillFlowContainer
+                        {
+                            Anchor = Anchor.CentreLeft,
+                            Origin = Anchor.CentreLeft,
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Margin = new MarginPadding { Left = 10, Right = 10, Vertical = 5f },
+                            Spacing = new Vector2(4f, 0f),
+                            Shear = -OsuGame.SHEAR,
+                            Children = new Drawable[]
+                            {
+                                icon = new HeartIcon
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Size = new Vector2(OsuFont.Style.Heading2.Size),
+                                },
+                                new Container
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    AutoSizeAxes = Axes.X,
+                                    Height = 20,
+                                    Children = new Drawable[]
                                     {
-                                        Anchor = Anchor.Centre,
-                                        Origin = Anchor.Centre,
-                                        Size = new Vector2(12f),
-                                        State = { Value = Visibility.Visible },
-                                    },
-                                    new GridContainer
-                                    {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                        AutoSizeAxes = Axes.Both,
-                                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
-                                        ColumnDimensions = new[]
+                                        loadingSpinner = new LoadingSpinner
                                         {
-                                            new Dimension(GridSizeMode.AutoSize, minSize: 25),
+                                            Anchor = Anchor.Centre,
+                                            Origin = Anchor.Centre,
+                                            Size = new Vector2(12f),
+                                            State = { Value = Visibility.Visible },
                                         },
-                                        Content = new[]
+                                        new GridContainer
                                         {
-                                            new[]
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                            AutoSizeAxes = Axes.Both,
+                                            RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                                            ColumnDimensions = new[]
                                             {
-                                                valueText = new OsuSpriteText
+                                                new Dimension(GridSizeMode.AutoSize, minSize: 25),
+                                            },
+                                            Content = new[]
+                                            {
+                                                new[]
                                                 {
-                                                    Anchor = Anchor.Centre,
-                                                    Origin = Anchor.Centre,
-                                                    Font = OsuFont.Style.Heading2,
-                                                    Colour = colourProvider.Content2,
-                                                    Margin = new MarginPadding { Bottom = 2f },
-                                                    AlwaysPresent = true,
-                                                },
+                                                    valueText = new OsuSpriteText
+                                                    {
+                                                        Anchor = Anchor.Centre,
+                                                        Origin = Anchor.Centre,
+                                                        Font = OsuFont.Style.Heading2,
+                                                        Colour = colourProvider.Content2,
+                                                        Margin = new MarginPadding { Bottom = 2f },
+                                                        AlwaysPresent = true,
+                                                    },
+                                                }
                                             }
-                                        }
+                                        },
                                     },
                                 },
                             },
                         },
-                    },
-                    hoverLayer = new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        Alpha = 0,
-                        Colour = Colour4.White.Opacity(0.1f),
-                        Blending = BlendingParameters.Additive,
-                    },
-                });
+                        hoverLayer = new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Alpha = 0,
+                            Colour = Colour4.White.Opacity(0.1f),
+                            Blending = BlendingParameters.Additive,
+                        },
+                    });
+                }
+
                 Action = () =>
                 {
                     Online.ToriiUxTelemetry.Record("ss.title.favourite");
@@ -157,8 +207,6 @@ namespace osu.Game.Screens.Select
             {
                 base.LoadComplete();
 
-                // updateFavouriteState() re-reads colourProvider.Content2 (idle) / colours.Pink1 (favourited),
-                // so re-running it on hue change keeps the value text and background tint live.
                 colourProvider.ColoursChanged += onColoursChanged;
             }
 
@@ -195,11 +243,6 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            // Note: `setLoading()` and `setBeatmapSet()` are called externally via their public counterparts by song select when the beatmap changes,
-            // as well as internally in order to display the progress and result of the (un)favourite operation when the button is clicked.
-            // In case of external calls, we want to cancel pending favourite requests, primarily to avoid a situation when a late success callback from an (un)favourite
-            // could show the favourite count from a prior beatmap.
-
             public void SetLoading()
             {
                 if (favouriteRequest?.CompletionState == APIRequestCompletionState.Waiting)
@@ -210,7 +253,10 @@ namespace osu.Game.Screens.Select
             private void setLoading()
             {
                 loadingSpinner.State.Value = Visibility.Visible;
-                valueText.FadeOut(120, Easing.OutQuint);
+                if (iconOnly)
+                    icon.FadeOut(120, Easing.OutQuint);
+                else
+                    valueText?.FadeOut(120, Easing.OutQuint);
 
                 onlineBeatmapSet = null;
                 updateFavouriteState();
@@ -226,7 +272,10 @@ namespace osu.Game.Screens.Select
             private void setBeatmapSet(APIBeatmapSet? beatmapSet, bool withHeartAnimation = false)
             {
                 loadingSpinner.State.Value = Visibility.Hidden;
-                valueText.FadeIn(120, Easing.OutQuint);
+                if (iconOnly)
+                    icon.FadeIn(120, Easing.OutQuint);
+                else
+                    valueText?.FadeIn(120, Easing.OutQuint);
 
                 onlineBeatmapSet = beatmapSet;
                 updateFavouriteState(withHeartAnimation);
@@ -236,13 +285,13 @@ namespace osu.Game.Screens.Select
             {
                 Enabled.Value = onlineBeatmapSet != null;
 
-                if (loadingSpinner.State.Value == Visibility.Hidden)
+                if (!iconOnly && valueText != null && loadingSpinner.State.Value == Visibility.Hidden)
                     valueText.Text = onlineBeatmapSet?.FavouriteCount.ToLocalisableString(@"N0") ?? "-";
 
                 isFavourite.Value = onlineBeatmapSet?.HasFavourited == true;
 
                 background.FadeColour(isFavourite.Value ? colours.Pink4.Darken(1f).Opacity(0.5f) : Color4.Black.Opacity(0.2f), 500, Easing.OutQuint);
-                valueText.FadeColour(isFavourite.Value ? colours.Pink1 : colourProvider.Content2, 500, Easing.OutQuint);
+                valueText?.FadeColour(isFavourite.Value ? colours.Pink1 : colourProvider.Content2, 500, Easing.OutQuint);
                 icon.SetActive(isFavourite.Value, withAnimation);
             }
 
@@ -283,143 +332,81 @@ namespace osu.Game.Screens.Select
                 api.Queue(favouriteRequest);
                 setLoading();
             }
-        }
 
-        private partial class HeartIcon : CompositeDrawable
-        {
-            private readonly SpriteIcon icon;
-
-            [Resolved]
-            private OverlayColourProvider colourProvider { get; set; } = null!;
-
-            [Resolved]
-            private OsuColour colours { get; set; } = null!;
-
-            public HeartIcon()
+            private partial class HeartIcon : CompositeDrawable
             {
-                InternalChildren = new Drawable[]
+                private readonly SpriteIcon outline;
+                private readonly SpriteIcon filled;
+
+                [Resolved]
+                private OverlayColourProvider colourProvider { get; set; } = null!;
+
+                [Resolved]
+                private OsuColour colours { get; set; } = null!;
+
+                public HeartIcon()
                 {
-                    icon = new SpriteIcon
+                    InternalChildren = new Drawable[]
                     {
-                        Anchor = Anchor.Centre,
-                        Origin = Anchor.Centre,
-                        Icon = FontAwesome.Regular.Heart,
-                        RelativeSizeAxes = Axes.Both,
-                    },
-                };
-            }
-
-            protected override void LoadComplete()
-            {
-                base.LoadComplete();
-
-                // The inactive heart holds colourProvider.Content2; re-fade it to the new tint on hue change
-                // (the active/Pink1 state is a fixed palette colour and doesn't need re-applying).
-                colourProvider.ColoursChanged += onColoursChanged;
-            }
-
-            private void onColoursChanged()
-            {
-                if (!active)
-                    icon.FadeColour(colourProvider.Content2, 300, Easing.OutQuint);
-            }
-
-            protected override void Dispose(bool isDisposing)
-            {
-                if (colourProvider != null)
-                    colourProvider.ColoursChanged -= onColoursChanged;
-                base.Dispose(isDisposing);
-            }
-
-            private const double pop_out_duration = 100;
-            private const double pop_in_duration = 500;
-
-            private bool active;
-
-            public void SetActive(bool active, bool withAnimation = false)
-            {
-                if (this.active == active)
-                    return;
-
-                this.active = active;
-
-                FinishTransforms(true);
-
-                if (active)
-                {
-                    transitionIcon(FontAwesome.Solid.Heart, colours.Pink1, emphasised: withAnimation);
-
-                    if (withAnimation)
-                        playFavouriteAnimation();
-                }
-                else
-                {
-                    transitionIcon(FontAwesome.Regular.Heart, colourProvider.Content2);
-                }
-            }
-
-            private void transitionIcon(IconUsage newIcon, Color4 colour, bool emphasised = false)
-            {
-                icon.ScaleTo(emphasised ? 0.5f : 0.8f, pop_out_duration, Easing.OutQuad)
-                    .Then()
-                    .FadeColour(colour)
-                    .Schedule(() => icon.Icon = newIcon)
-                    .ScaleTo(1, pop_in_duration, Easing.OutElasticHalf);
-            }
-
-            private void playFavouriteAnimation()
-            {
-                var circle = new FastCircle
-                {
-                    RelativeSizeAxes = Axes.Both,
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    Scale = new Vector2(0.5f),
-                    Blending = BlendingParameters.Additive,
-                    Alpha = 0,
-                    Depth = float.MinValue,
-                };
-
-                AddInternal(circle);
-
-                circle.Delay(pop_out_duration)
-                      .FadeTo(0.35f)
-                      .FadeOut(1400, Easing.OutCubic)
-                      .ScaleTo(10f, 750, Easing.OutQuint)
-                      .Expire();
-
-                const int num_particles = 8;
-
-                static float randomFloat(float min, float max) => min + Random.Shared.NextSingle() * (max - min);
-
-                for (int i = 0; i < num_particles; i++)
-                {
-                    double duration = randomFloat(600, 1000);
-                    float angle = (i + randomFloat(0, 0.75f)) / num_particles * MathF.PI * 2;
-                    var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
-                    float distance = randomFloat(DrawWidth / 2, DrawWidth);
-
-                    var particle = new FastCircle
-                    {
-                        Position = direction * DrawWidth / 4,
-                        Size = new Vector2(3),
-                        Anchor = Anchor.Centre,
-                        Origin = Anchor.Centre,
-                        Blending = BlendingParameters.Additive,
-                        Alpha = 0,
-                        Depth = 2,
-                        Colour = colours.Pink,
+                        outline = new SpriteIcon
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            RelativeSizeAxes = Axes.Both,
+                            Icon = FontAwesome.Regular.Heart,
+                        },
+                        filled = new SpriteIcon
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            RelativeSizeAxes = Axes.Both,
+                            Icon = FontAwesome.Solid.Heart,
+                            Alpha = 0,
+                        },
                     };
+                }
 
-                    AddInternal(particle);
+                protected override void LoadComplete()
+                {
+                    base.LoadComplete();
+                    colourProvider.ColoursChanged += updateColours;
+                    updateColours();
+                }
 
-                    particle
-                        .Delay(pop_out_duration)
-                        .FadeTo(0.5f)
-                        .MoveTo(direction * distance, 1300, Easing.OutQuint)
-                        .FadeOut(duration, Easing.Out)
-                        .ScaleTo(0.5f, duration)
-                        .Expire();
+                private void updateColours()
+                {
+                    outline.Colour = colourProvider.Content2;
+                    filled.Colour = colours.Pink1;
+                }
+
+                public void SetActive(bool active, bool animate)
+                {
+                    if (active)
+                    {
+                        filled.FadeIn(animate ? 200 : 0, Easing.OutQuint);
+
+                        if (animate)
+                        {
+                            filled.ScaleTo(1.25f, 120, Easing.OutQuint)
+                                  .Then()
+                                  .ScaleTo(1f, 300, Easing.OutElastic);
+                        }
+                        else
+                        {
+                            filled.Scale = Vector2.One;
+                        }
+                    }
+                    else
+                    {
+                        filled.FadeOut(animate ? 200 : 0, Easing.OutQuint);
+                    }
+                }
+
+                protected override void Dispose(bool isDisposing)
+                {
+                    if (colourProvider != null)
+                        colourProvider.ColoursChanged -= updateColours;
+                    base.Dispose(isDisposing);
                 }
             }
         }

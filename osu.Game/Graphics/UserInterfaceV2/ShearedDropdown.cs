@@ -58,11 +58,13 @@ namespace osu.Game.Graphics.UserInterfaceV2
             {
                 Shear = OsuGame.SHEAR;
                 Margin = new MarginPadding { Top = 5f };
-                Padding = new MarginPadding
-                {
-                    Left = -6f,
-                    Right = 6f
-                };
+                Padding = OsuGame.IsSlanted
+                    ? new MarginPadding
+                    {
+                        Left = -6f,
+                        Right = 6f
+                    }
+                    : default;
             }
 
             protected override DrawableDropdownMenuItem CreateDrawableDropdownMenuItem(MenuItem item) => new ShearedMenuItem(item)

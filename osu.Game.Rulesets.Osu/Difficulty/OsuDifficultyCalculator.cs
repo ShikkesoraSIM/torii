@@ -30,6 +30,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         {
         }
 
+        protected override Skill[] FilterStrainGraphSkills(Skill[] skills) =>
+            skills.Where(s => (s is Aim aim && aim.IncludeSliders) || s is Speed || s is Flashlight).ToArray();
+
         public static double CalculateRateAdjustedApproachRate(double approachRate, double clockRate)
         {
             double preempt = IBeatmapDifficultyInfo.DifficultyRange(approachRate, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN) / clockRate;

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Extensions;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
@@ -46,7 +47,8 @@ namespace osu.Game.Screens.Footer
 
         public const int HEIGHT = 50;
 
-        private const int padding = 60;
+        private const int slanted_padding = 60;
+        private const int straight_padding = 12;
         private const float delay_per_button = 30;
         private const double transition_duration = 500;
 
@@ -65,6 +67,7 @@ namespace osu.Game.Screens.Footer
         private Container<ScreenFooterButton> hiddenLeftButtonsContainer = null!;
         private Container<ShearedButton> hiddenRightButtonsContainer = null!;
         private IDisposable? customUiHueBinding;
+        private Bindable<bool> slantedSongSelectUI = null!;
 
         // ─── Torii: legacy footer integration hooks ─────────────────────────
         // The legacy (stable-style) footer is owned by ScreenStackFooter (which is
@@ -126,6 +129,10 @@ namespace osu.Game.Screens.Footer
         {
             colourProvider.ChangeColourScheme(CustomUiHueHelper.ResolveHue(config, OverlayColourScheme.Blue.GetHue(), CustomUiHueScope.Menu));
 
+            bool initialCompactStraight = OsuColour.UsesToriiSongSelect && !OsuGame.IsSlanted;
+            float initialBackWidth = initialCompactStraight ? ScreenBackButton.STRAIGHT_BUTTON_WIDTH : ScreenBackButton.BUTTON_WIDTH;
+            float initialLeftOffset = OsuGame.SCREEN_EDGE_MARGIN + initialBackWidth + (initialCompactStraight ? straight_padding : slanted_padding);
+
             InternalChildren = new Drawable[]
             {
                 background = new GlassBackdrop
@@ -139,7 +146,7 @@ namespace osu.Game.Screens.Footer
                     RelativeSizeAxes = Axes.Both,
                     Padding = new MarginPadding
                     {
-                        Left = OsuGame.SCREEN_EDGE_MARGIN + ScreenBackButton.BUTTON_WIDTH + padding,
+                        Left = initialLeftOffset,
                         Right = OsuGame.SCREEN_EDGE_MARGIN,
                     },
                     ColumnDimensions = new[]
@@ -159,7 +166,7 @@ namespace osu.Game.Screens.Footer
                                 Origin = Anchor.BottomLeft,
                                 Y = ScreenFooterButton.CORNER_RADIUS,
                                 Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(7, 0),
+                                Spacing = new Vector2(initialCompactStraight ? 8 : 7, 0),
                                 AutoSizeAxes = Axes.Both,
                             },
                             overlayContentContainer = new Container
@@ -175,7 +182,7 @@ namespace osu.Game.Screens.Footer
                                 Origin = Anchor.BottomRight,
                                 Y = -OsuGame.SCREEN_EDGE_MARGIN,
                                 Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(7, 0),
+                                Spacing = new Vector2(initialCompactStraight ? 8 : 7, 0),
                                 AutoSizeAxes = Axes.Both,
                             }
                         },
@@ -191,7 +198,7 @@ namespace osu.Game.Screens.Footer
                 hiddenLeftButtonsContainer = new Container<ScreenFooterButton>
                 {
                     Name = "Hidden left footer buttons",
-                    Margin = new MarginPadding { Left = OsuGame.SCREEN_EDGE_MARGIN + ScreenBackButton.BUTTON_WIDTH + padding },
+                    Margin = new MarginPadding { Left = initialLeftOffset },
                     Y = ScreenFooterButton.CORNER_RADIUS,
                     Anchor = Anchor.BottomLeft,
                     Origin = Anchor.BottomLeft,
@@ -234,6 +241,28 @@ namespace osu.Game.Screens.Footer
             });
 
             customUiAccentBinding = bindFooterAccent(config);
+
+            if (OsuColour.UsesToriiSongSelect)
+            {
+                slantedSongSelectUI = config.GetBindable<bool>(OsuSetting.SlantedSongSelectUI);
+                slantedSongSelectUI.BindValueChanged(v =>
+                {
+                    bool slanted = v.NewValue;
+                    bool compactStraight = !slanted;
+                    float backWidth = compactStraight ? ScreenBackButton.STRAIGHT_BUTTON_WIDTH : ScreenBackButton.BUTTON_WIDTH;
+                    float leftOffset = OsuGame.SCREEN_EDGE_MARGIN + backWidth + (compactStraight ? straight_padding : slanted_padding);
+                    buttonsGrid.Padding = new MarginPadding
+                    {
+                        Left = leftOffset,
+                        Right = OsuGame.SCREEN_EDGE_MARGIN,
+                    };
+                    hiddenLeftButtonsContainer.Margin = new MarginPadding { Left = leftOffset };
+                    var spacing = new Vector2(compactStraight ? 8 : 7, 0);
+                    leftButtonsFlow.Spacing = spacing;
+                    rightButtonsFlow.Spacing = spacing;
+                    BackButton.SetSlantedLayout(slanted);
+                }, true);
+            }
         }
 
         [Resolved(CanBeNull = true)]

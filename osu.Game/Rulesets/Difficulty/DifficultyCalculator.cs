@@ -91,6 +91,143 @@ namespace osu.Game.Rulesets.Difficulty
         }
 
         /// <summary>
+        /// Represents a normalised difficulty-over-time curve for UI visualisation.
+        /// </summary>
+        public readonly record struct StrainGraphData(float[] Values, double StartTime, double EndTime);
+
+        /// <summary>
+        /// Calculates a normalised difficulty-over-time strain curve across the playable beatmap.
+        /// Combines per-object skill difficulties across all active skills (or falls back to object density
+        /// for rulesets that evaluate difficulty in aggregate) and applies light smoothing for display.
+        /// </summary>
+        public StrainGraphData CalculateStrainGraph([NotNull] IEnumerable<Mod> mods, int buckets = 64, CancellationToken cancellationToken = default)
+        {
+            buckets = Math.Clamp(buckets, 8, 256);
+
+            using var timedCancellationSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+            if (!cancellationToken.CanBeCanceled)
+                cancellationToken = timedCancellationSource.Token;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // ReSharper disable once PossiblyMistakenUseOfCancellationToken
+            preProcess(mods, cancellationToken);
+
+            if (Beatmap.HitObjects.Count < 2)
+                return new StrainGraphData(Array.Empty<float>(), 0, 0);
+
+            double firstTime = Beatmap.HitObjects[0].StartTime;
+            double lastTime = Beatmap.HitObjects[^1].GetEndTime();
+
+            foreach (var h in Beatmap.HitObjects)
+            {
+                if (h.StartTime < firstTime) firstTime = h.StartTime;
+                double end = h.GetEndTime();
+                if (end > lastTime) lastTime = end;
+            }
+
+            double span = Math.Max(1.0, lastTime - firstTime);
+
+            var skills = FilterStrainGraphSkills(CreateSkills(Beatmap, playableMods));
+            var difficultyObjects = getDifficultyHitObjects().ToArray();
+
+            foreach (var hitObject in difficultyObjects)
+            {
+                foreach (var skill in skills)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    skill.Process(hitObject);
+                }
+            }
+
+            double[] rawBuckets = new double[buckets];
+
+            // Collect all skills that produce per-object difficulty values matching difficultyObjects.
+            var activeSkills = new List<(IReadOnlyList<double> Diffs, double Max)>();
+
+            foreach (var skill in skills)
+            {
+                var diffs = skill.GetObjectDifficulties();
+                if (diffs.Count != difficultyObjects.Length || diffs.Count == 0)
+                    continue;
+
+                double max = 0;
+                for (int i = 0; i < diffs.Count; i++)
+                {
+                    if (diffs[i] > max)
+                        max = diffs[i];
+                }
+
+                if (max > 0)
+                    activeSkills.Add((diffs, max));
+            }
+
+            if (activeSkills.Count > 0)
+            {
+                for (int i = 0; i < difficultyObjects.Length; i++)
+                {
+                    double sumSq = 0;
+                    for (int s = 0; s < activeSkills.Count; s++)
+                    {
+                        double norm = activeSkills[s].Diffs[i] / activeSkills[s].Max;
+                        sumSq += norm * norm;
+                    }
+
+                    double combined = Math.Sqrt(sumSq / activeSkills.Count);
+                    double t = difficultyObjects[i].BaseObject.StartTime;
+                    int b = Math.Clamp((int)((t - firstTime) / span * buckets), 0, buckets - 1);
+
+                    if (combined > rawBuckets[b])
+                        rawBuckets[b] = combined;
+                }
+            }
+            else
+            {
+                // Fallback for aggregate-only rulesets (e.g. Mania SunnySkill): compute note density over time.
+                foreach (var h in Beatmap.HitObjects)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int startB = Math.Clamp((int)((h.StartTime - firstTime) / span * buckets), 0, buckets - 1);
+                    int endB = Math.Clamp((int)((h.GetEndTime() - firstTime) / span * buckets), 0, buckets - 1);
+
+                    rawBuckets[startB] += 1.0;
+                    for (int b = startB + 1; b <= endB; b++)
+                        rawBuckets[b] += 0.35;
+                }
+            }
+
+            // Light 3-tap smoothing so peaks look fluid while breaks remain clean valleys.
+            float[] smoothed = new float[buckets];
+            double peak = 0;
+
+            for (int i = 0; i < buckets; i++)
+            {
+                double prev = i > 0 ? rawBuckets[i - 1] : rawBuckets[i];
+                double next = i < buckets - 1 ? rawBuckets[i + 1] : rawBuckets[i];
+                double val = prev * 0.18 + rawBuckets[i] * 0.64 + next * 0.18;
+                smoothed[i] = (float)val;
+                if (val > peak)
+                    peak = val;
+            }
+
+            if (peak > 0)
+            {
+                float invPeak = (float)(1.0 / peak);
+                for (int i = 0; i < buckets; i++)
+                    smoothed[i] = Math.Clamp(smoothed[i] * invPeak, 0f, 1f);
+            }
+
+            return new StrainGraphData(smoothed, firstTime, lastTime);
+        }
+
+        /// <summary>
+        /// Selects which skills should be processed when building the song-select strain graph.
+        /// Rulesets can override this to exclude duplicate or auxiliary skills, improving both
+        /// visual accuracy and calculation speed.
+        /// </summary>
+        protected virtual Skill[] FilterStrainGraphSkills(Skill[] skills) => skills;
+
+        /// <summary>
         /// Calculates the difficulty of the beatmap with no mods applied and returns a set of <see cref="TimedDifficultyAttributes"/> representing the difficulty at every relevant time value in the beatmap.
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>

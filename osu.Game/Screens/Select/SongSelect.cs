@@ -571,6 +571,7 @@ namespace osu.Game.Screens.Select
         private float lastWidescreenBonusWidth = float.NaN;
         private float lastLegacyListWidth = float.NaN;
         private bool? lastColumnDimensionsLegacy;
+        private bool? lastColumnDimensionsSlanted;
 
         protected override void Update()
         {
@@ -581,15 +582,20 @@ namespace osu.Game.Screens.Select
             detailsArea.Height = wedgesContainer.ChildSize.Y - titleWedge.LayoutSize.Y - 4;
 
             bool isLegacy = legacyUi.Value;
+            bool isSlanted = OsuGame.IsSlanted;
             float widescreenBonusWidth = Math.Max(0, DrawWidth / DrawHeight - 2f);
             float legacyListWidth = Math.Min(DrawWidth, 614.4f);
 
             if (lastColumnDimensionsLegacy != isLegacy
+                || lastColumnDimensionsSlanted != isSlanted
                 || (isLegacy ? legacyListWidth != lastLegacyListWidth : widescreenBonusWidth != lastWidescreenBonusWidth))
             {
                 lastColumnDimensionsLegacy = isLegacy;
+                lastColumnDimensionsSlanted = isSlanted;
                 lastWidescreenBonusWidth = widescreenBonusWidth;
                 lastLegacyListWidth = legacyListWidth;
+
+                bool toriiStraight = OsuColour.UsesToriiSongSelect && !isSlanted;
 
                 mainGridContainer.ColumnDimensions = isLegacy
                     ? new[]
@@ -599,12 +605,25 @@ namespace osu.Game.Screens.Select
                         // Stable positions the list from the right edge in height-scaled units.
                         new Dimension(GridSizeMode.Absolute, legacyListWidth),
                     }
-                    : new[]
-                    {
-                        new Dimension(GridSizeMode.Relative, 0.5f, maxSize: 700 + widescreenBonusWidth * 100),
-                        new Dimension(),
-                        new Dimension(GridSizeMode.Relative, 0.5f, minSize: 500, maxSize: 700 + widescreenBonusWidth * 300),
-                    };
+                    : toriiStraight
+                        ? new[]
+                        {
+                            // Torii theme straight (non-slanted) default: left column maxes at 513px so its inner right edge
+                            // (513 - 9 = 504px: Selected Mods, Stats, leaderboard cards) aligns pixel-for-pixel
+                            // with the right edge of the Options footer button (12 + 116 + 12 + 116 + 8 + 116 + 8 + 116 = 504px).
+                            new Dimension(GridSizeMode.Relative, 0.40f, minSize: 440, maxSize: 513),
+                            new Dimension(),
+                            new Dimension(GridSizeMode.Relative, 0.47f, minSize: 500, maxSize: 640 + widescreenBonusWidth * 240),
+                        }
+                        : new[]
+                        {
+                            new Dimension(GridSizeMode.Relative, 0.5f, maxSize: 700 + widescreenBonusWidth * 100),
+                            new Dimension(),
+                            new Dimension(GridSizeMode.Relative, 0.5f, minSize: 500, maxSize: 700 + widescreenBonusWidth * 300),
+                        };
+
+                // Keep FilterControl compact on the top-right in Torii straight mode without squishing the carousel below it.
+                FilterControl.Width = toriiStraight ? 0.87f : 1f;
             }
 
             if (this.IsCurrentScreen())

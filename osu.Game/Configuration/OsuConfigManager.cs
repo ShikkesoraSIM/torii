@@ -176,6 +176,9 @@ namespace osu.Game.Configuration
             SetDefault(OsuSetting.SongSelectBackgroundBlur, false);
             SetDefault(OsuSetting.UseV2ResultsScreen, false);
             SetDefault(OsuSetting.UnslantedSongSelectUI, false);
+            SetDefault(OsuSetting.SlantedSongSelectUI, false);
+            SetDefault(OsuSetting.SongSelectStatsPinned, false);
+            SetDefault(OsuSetting.SongSelectShowPerformanceProjection, true);
 
             // Online settings
             SetDefault(OsuSetting.Username, string.Empty);
@@ -677,6 +680,9 @@ namespace osu.Game.Configuration
         ToolbarClockDisplayMode,
         SongSelectBackgroundBlur,
         UnslantedSongSelectUI,
+        SlantedSongSelectUI,
+        SongSelectStatsPinned,
+        SongSelectShowPerformanceProjection,
         Version,
         ShowFirstRunSetup,
         ShowToriiWelcome,

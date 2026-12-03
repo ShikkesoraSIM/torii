@@ -125,10 +125,9 @@ namespace osu.Game.Screens.Select
                                 // torii: 8 arriba (antes 5) para que la burbujita de nota del
                                 // primer score no se corte contra el masking del scroll.
                                 Top = 8,
-                                // Left padding offsets the shear to create a visually appealing list display.
-                                // With the unslanted toggle on (OsuGame.SHEAR.X == 0) the slant doesn't exist
-                                // and 80f turns into dead space, so collapse to 35f to keep the list sane.
-                                Left = OsuGame.SHEAR.X != 0 ? 80f : 35f,
+                                // Left padding offsets the shear in slanted/non-Torii themes. In Torii straight mode,
+                                // align flush with SongSelect.WEDGE_CONTENT_MARGIN (title wedge & header).
+                                Left = OsuColour.UsesToriiSongSelect && !OsuGame.IsSlanted ? SongSelect.WEDGE_CONTENT_MARGIN : 80f,
                                 // torii: aire a la derecha para la burbujita de nota (su centro va
                                 // clavado en la esquina del panel y sobresale ~7px; sin esto el
                                 // masking del scroll la corta a la mitad).
@@ -148,7 +147,7 @@ namespace osu.Game.Screens.Select
                         Shear = OsuGame.SHEAR,
                         Margin = new MarginPadding
                         {
-                            Left = -40f,
+                            Left = OsuColour.UsesToriiSongSelect && !OsuGame.IsSlanted ? 0f : -40f,
                         },
                         CornerRadius = 10f,
                         Masking = true,
@@ -169,7 +168,13 @@ namespace osu.Game.Screens.Select
                                 {
                                     RelativeSizeAxes = Axes.X,
                                     AutoSizeAxes = Axes.Y,
-                                    Padding = new MarginPadding { Top = 5f, Bottom = 5f, Left = 70f, Right = 10f },
+                                    Padding = new MarginPadding
+                                    {
+                                        Top = 5f,
+                                        Bottom = 5f,
+                                        Left = OsuColour.UsesToriiSongSelect && !OsuGame.IsSlanted ? SongSelect.WEDGE_CONTENT_MARGIN : 70f,
+                                        Right = 10f,
+                                    },
                                     Children = new Drawable[]
                                     {
                                         personalBestText = new OsuSpriteText

@@ -115,6 +115,14 @@ namespace osu.Game.Graphics
         public static bool IsGlassTheme => activeTheme == UIThemeOption.LiquidGlass;
 
         /// <summary>
+        /// True when the active theme is the default Torii theme (<see cref="UIThemeOption.LiquidGlass"/>)
+        /// and should use the redesigned straight Song Select UI (compact wedges, collapsible stats +
+        /// strain graph drawer, half-width Back button, streamlined filter bar). Other themes (Torii Legacy,
+        /// Grayscale by fsyori, Midnight variants) keep their existing Song Select UI untouched.
+        /// </summary>
+        public static bool UsesToriiSongSelect => IsGlassTheme;
+
+        /// <summary>
         /// Eje ortogonal a <see cref="UsesGrayscaleStructure"/>: themes que fuerzan el layout
         /// PLANO (song select sin slant / shear cero). Solo grayscale (fsyori), cuyas esquinas
         /// cuadradas chocan con el slant. Glass NO lo fuerza: arranca slanted como el lazer normal

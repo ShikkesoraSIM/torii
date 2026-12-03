@@ -19,6 +19,8 @@ using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Drawables;
+using osu.Game.Configuration;
+using osu.Game.Graphics;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
@@ -47,7 +49,17 @@ namespace osu.Game.Tests.Visual.SongSelect
         [BackgroundDependencyLoader]
         private void load(RulesetStore rulesets)
         {
+            // This test scene exercises the classic BeatmapTitleWedge (status pill, play count, favourite count, DifficultyDisplay).
+            OsuColour.SetThemeFromConfig(UIThemeOption.Torii);
             this.rulesets = rulesets;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (isDisposing)
+                OsuColour.SetThemeFromConfig(UIThemeOption.LiquidGlass);
+
+            base.Dispose(isDisposing);
         }
 
         protected override void LoadComplete()

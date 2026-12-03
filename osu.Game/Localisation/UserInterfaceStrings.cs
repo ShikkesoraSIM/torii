@@ -10,14 +10,34 @@ namespace osu.Game.Localisation
         private const string prefix = @"osu.Game.Resources.Localisation.UserInterface";
 
         /// <summary>
-        /// "Strictly vertical UI (no slant)"
+        /// "Unslanted UI"
         /// </summary>
-        public static LocalisableString UnslantedSongSelectUI => new TranslatableString(getKey(@"unslanted_song_select_ui"), @"Strictly vertical UI (no slant)");
+        public static LocalisableString UnslantedSongSelectUI => new TranslatableString(getKey(@"unslanted_song_select_ui"), @"Unslanted UI");
 
         /// <summary>
-        /// "Re-render the slanted Song Select panels (wedges, leaderboard, dropdowns) as straight rectangles. Takes effect on next entry to song select."
+        /// "Remove the diagonal slant from song select wedges, leaderboard rows, and dropdowns for a clean vertical layout. Takes effect on next entry to song select."
         /// </summary>
-        public static LocalisableString UnslantedSongSelectUIDescription => new TranslatableString(getKey(@"unslanted_song_select_ui_description"), @"Re-render the slanted Song Select panels (wedges, leaderboard, dropdowns) as straight rectangles. Takes effect on next entry to song select.");
+        public static LocalisableString UnslantedSongSelectUIDescription => new TranslatableString(getKey(@"unslanted_song_select_ui_description"), @"Remove the diagonal slant from song select wedges, leaderboard rows, and dropdowns for a clean vertical layout. Takes effect on next entry to song select.");
+
+        /// <summary>
+        /// "Slanted UI"
+        /// </summary>
+        public static LocalisableString SlantedSongSelectUI => new TranslatableString(getKey(@"slanted_song_select_ui"), @"Slanted UI");
+
+        /// <summary>
+        /// "Render Song Select panels (wedges, leaderboard, dropdowns, and footer buttons) with the classic diagonal slant. Takes effect on next entry to song select."
+        /// </summary>
+        public static LocalisableString SlantedSongSelectUIDescription => new TranslatableString(getKey(@"slanted_song_select_ui_description"), @"Render Song Select panels (wedges, leaderboard, dropdowns, and footer buttons) with the classic diagonal slant. Takes effect on next entry to song select.");
+
+        /// <summary>
+        /// "Show PP projection in song select"
+        /// </summary>
+        public static LocalisableString SongSelectShowPerformanceProjection => new TranslatableString(getKey(@"song_select_show_performance_projection"), @"Show PP projection in song select");
+
+        /// <summary>
+        /// "Display 95% / 97% / 99% / 100% PP projections next to beatmap attributes in the Song Select Stats drawer."
+        /// </summary>
+        public static LocalisableString SongSelectShowPerformanceProjectionDescription => new TranslatableString(getKey(@"song_select_show_performance_projection_description"), @"Display 95% / 97% / 99% / 100% PP projections next to beatmap attributes in the Song Select Stats drawer.");
 
         /// <summary>
         /// "User Interface"
