@@ -11,7 +11,6 @@ using osu.Framework.Input.Events;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics;
-using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Screens.Play.Practice;
@@ -22,8 +21,9 @@ using osuTK.Input;
 namespace osu.Game.Screens.Select
 {
     /// <summary>
-    /// Clean, left-aligned floating practice popover anchored to Song Select's DifficultyStrainGraph.
-    /// Pairs a framed 4:3 clickable mini playfield preview on the left with uncluttered range/mode controls on the right.
+    /// Clean, uncluttered floating Practice popover anchored to Song Select's DifficultyStrainGraph.
+    /// Pairs an interactive Start/End View mini playfield (with live animated + audio playback) on the left
+    /// with clickable Start/End cards and a single clean toggle row on the right.
     /// </summary>
     public partial class PracticeRangePopover : OsuPopover
     {
@@ -32,21 +32,27 @@ namespace osu.Game.Screens.Select
         private readonly Action<PracticeSectionConfig> onStartPractice;
         private readonly Action onRangeAdjusted;
         private readonly Action onClearSelection;
+        private readonly PracticePreviewViewMode initialViewMode;
 
         [Resolved(CanBeNull = true)]
         private OsuConfigManager? osuConfig { get; set; }
 
         private double configuredAutoWarmupMs = PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS;
+        private PracticePreviewViewMode activeView;
+        private bool launchingPractice;
 
         private PracticePlayfieldPreview playfieldPreview = null!;
+        private PracticeMiniButton playPreviewButton = null!;
+        private PracticeMiniButton prevNoteButton = null!;
+        private PracticeMiniButton nextNoteButton = null!;
+
         private OsuSpriteText summaryText = null!;
-        private OsuSpriteText startText = null!;
-        private OsuSpriteText endText = null!;
-        private OsuSpriteText speedText = null!;
+        private PracticeEdgeCard startCard = null!;
+        private PracticeEdgeCard endCard = null!;
+        private PracticeMiniButton fullEndButton = null!;
         private PracticePillToggle isolateToggle = null!;
         private PracticePillToggle loopToggle = null!;
         private PracticePillToggle autoWarmupToggle = null!;
-        private PracticePillToggle noFailToggle = null!;
         private PracticeMiniButton startButton = null!;
 
         public PracticeRangePopover(
@@ -54,7 +60,8 @@ namespace osu.Game.Screens.Select
             IBeatmap? beatmap,
             Action<PracticeSectionConfig> onStartPractice,
             Action onRangeAdjusted,
-            Action onClearSelection)
+            Action onClearSelection,
+            PracticePreviewViewMode initialViewMode = PracticePreviewViewMode.Start)
             : base(withPadding: false)
         {
             this.config = config;
@@ -62,6 +69,8 @@ namespace osu.Game.Screens.Select
             this.onStartPractice = onStartPractice;
             this.onRangeAdjusted = onRangeAdjusted;
             this.onClearSelection = onClearSelection;
+            this.initialViewMode = initialViewMode;
+            activeView = initialViewMode;
         }
 
         [BackgroundDependencyLoader]
@@ -77,7 +86,7 @@ namespace osu.Game.Screens.Select
             string autoLabel = $"Auto {PracticeSectionConfig.FormatWarmupSeconds(config.AutoLeadInMs > 0 ? config.AutoLeadInMs : configuredAutoWarmupMs)}";
 
             Background.Colour = PracticePalette.Surface;
-            Body.CornerRadius = 11f;
+            Body.CornerRadius = 12f;
             Body.BorderThickness = 1f;
             Body.BorderColour = PracticePalette.AccentStart.Opacity(0.45f);
 
@@ -89,56 +98,74 @@ namespace osu.Game.Screens.Select
                 Padding = new MarginPadding { Horizontal = 14f, Vertical = 12f },
                 Children = new Drawable[]
                 {
-                    // Left column: framed 4:3 clickable mini playfield + note-step buttons
+                    // Left column: framed 4:3 Start/End View mini playfield + Play Preview & note steppers
                     new FillFlowContainer
                     {
-                        Width = 172f,
+                        Width = 208f,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
                         Spacing = new Vector2(0, 6f),
                         Children = new Drawable[]
                         {
-                            playfieldPreview = new PracticePlayfieldPreview
+                            playfieldPreview = new PracticePlayfieldPreview(allowAudioPreview: true)
                             {
-                                Size = new Vector2(172f, 129f),
-                                OnObjectSelected = snapStartToObject,
+                                Size = new Vector2(208f, 156f),
+                                OnObjectSelected = snapActiveEdgeToObject,
+                                OnScrollStep = stepActiveEdgeObject,
+                                OnPreviewPlaybackStateChanged = updatePreviewPlayButton,
                             },
-                            new FillFlowContainer
+                            new Container
                             {
                                 RelativeSizeAxes = Axes.X,
-                                AutoSizeAxes = Axes.Y,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(5f, 0),
+                                Height = 24f,
                                 Children = new Drawable[]
                                 {
-                                    new PracticeMiniButton("< Prev note", PracticePalette.AccentStart, height: 22f, fontSize: 10.5f, horizontalPadding: 7f)
+                                    playPreviewButton = new PracticeMiniButton("Preview", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
                                     {
-                                        TooltipText = "Snap start to previous hit object",
-                                        Action = () => stepStartObject(-1),
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        TooltipText = "Play a live audio & visual preview of this edge",
+                                        Action = () => playfieldPreview.TogglePreviewPlayback(),
                                     },
-                                    new PracticeMiniButton("Next note >", PracticePalette.AccentStart, height: 22f, fontSize: 10.5f, horizontalPadding: 7f)
+                                    new FillFlowContainer
                                     {
-                                        TooltipText = "Snap start to next hit object",
-                                        Action = () => stepStartObject(1),
+                                        Anchor = Anchor.CentreRight,
+                                        Origin = Anchor.CentreRight,
+                                        AutoSizeAxes = Axes.Both,
+                                        Direction = FillDirection.Horizontal,
+                                        Spacing = new Vector2(4f, 0),
+                                        Children = new Drawable[]
+                                        {
+                                            prevNoteButton = new PracticeMiniButton("< Prev", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 7f)
+                                            {
+                                                TooltipText = "Step active edge back 1 note (or scroll wheel)",
+                                                Action = () => stepActiveEdgeObject(-1),
+                                            },
+                                            nextNoteButton = new PracticeMiniButton("Next >", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 7f)
+                                            {
+                                                TooltipText = "Step active edge forward 1 note (or scroll wheel)",
+                                                Action = () => stepActiveEdgeObject(1),
+                                            },
+                                        },
                                     },
                                 },
                             },
                         },
                     },
-                    // Right column: clean left-aligned vertical stack
+                    // Right column: uncluttered Apple-clean stack
                     new FillFlowContainer
                     {
-                        Width = 258f,
+                        Width = 248f,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
-                        Spacing = new Vector2(0, 9f),
+                        Spacing = new Vector2(0, 10f),
                         Children = new Drawable[]
                         {
-                            // Header + summary + subtle clear button
+                            // Row 1: Header + summary + Clear
                             new Container
                             {
                                 RelativeSizeAxes = Axes.X,
-                                Height = 20f,
+                                Height = 22f,
                                 Children = new Drawable[]
                                 {
                                     new FillFlowContainer
@@ -162,7 +189,7 @@ namespace osu.Game.Screens.Select
                                                 Anchor = Anchor.CentreLeft,
                                                 Origin = Anchor.CentreLeft,
                                                 Text = "Practice",
-                                                Font = OsuFont.Default.With(size: 13f, weight: FontWeight.Bold),
+                                                Font = OsuFont.Default.With(size: 13.5f, weight: FontWeight.Bold),
                                                 Colour = PracticePalette.TextPrimary,
                                             },
                                             summaryText = new OsuSpriteText
@@ -182,32 +209,74 @@ namespace osu.Game.Screens.Select
                                         TooltipText = "Clear section selection",
                                         Action = () =>
                                         {
+                                            playfieldPreview.StopPreviewPlayback(restoreMusic: true);
                                             onClearSelection();
                                             Hide();
                                         },
                                     },
                                 },
                             },
-                            // Left-aligned tight Start / End rows (zero awkward gap)
-                            new FillFlowContainer
+                            // Row 2: Side-by-side interactive Start View (Blue) / End View (Orange) cards
+                            new GridContainer
                             {
                                 RelativeSizeAxes = Axes.X,
-                                AutoSizeAxes = Axes.Y,
-                                Direction = FillDirection.Vertical,
-                                Spacing = new Vector2(0, 5f),
-                                Children = new Drawable[]
+                                Height = 46f,
+                                RowDimensions = new[] { new Dimension() },
+                                ColumnDimensions = new[]
                                 {
-                                    buildLeftAlignedTimeRow(isStart: true),
-                                    buildLeftAlignedTimeRow(isStart: false),
+                                    new Dimension(),
+                                    new Dimension(GridSizeMode.Absolute, 8f),
+                                    new Dimension(),
+                                },
+                                Content = new[]
+                                {
+                                    new Drawable[]
+                                    {
+                                        startCard = new PracticeEdgeCard("START VIEW", PracticePalette.AccentStart, initialViewMode == PracticePreviewViewMode.Start)
+                                        {
+                                            TooltipText = "Inspect & snap Start note in preview (scroll wheel steps by 1 note)",
+                                            Action = () => setActiveView(PracticePreviewViewMode.Start),
+                                            OnScrollStep = delta => stepEdge(PracticePreviewViewMode.Start, delta),
+                                        },
+                                        Empty(),
+                                        new Container
+                                        {
+                                            RelativeSizeAxes = Axes.Both,
+                                            Children = new Drawable[]
+                                            {
+                                                endCard = new PracticeEdgeCard("END VIEW", PracticePalette.AccentEnd, initialViewMode == PracticePreviewViewMode.End)
+                                                {
+                                                    TooltipText = "Inspect & snap End note in preview (scroll wheel steps by 1 note)",
+                                                    Action = () => setActiveView(PracticePreviewViewMode.End),
+                                                    OnScrollStep = delta => stepEdge(PracticePreviewViewMode.End, delta),
+                                                },
+                                                fullEndButton = new PracticeMiniButton("Full", PracticePalette.AccentEnd, height: 17f, fontSize: 9.5f, horizontalPadding: 5f)
+                                                {
+                                                    Anchor = Anchor.TopRight,
+                                                    Origin = Anchor.TopRight,
+                                                    Margin = new MarginPadding { Top = 5f, Right = 5f },
+                                                    TooltipText = "Play until the end of the beatmap",
+                                                    Action = () =>
+                                                    {
+                                                        config.EndTime = config.BeatmapEndTime;
+                                                        config.IsolateSection = false;
+                                                        config.ClampToBounds();
+                                                        onRangeAdjusted();
+                                                        refreshUi();
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
                                 },
                             },
-                            // Clean left-aligned toggle pills
+                            // Row 3: Single clean row of 3 pills (Isolate, Loop, Auto)
                             new FillFlowContainer
                             {
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
-                                Direction = FillDirection.Full,
-                                Spacing = new Vector2(5f, 5f),
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(6f, 0),
                                 Children = new Drawable[]
                                 {
                                     isolateToggle = new PracticePillToggle("Isolate", PracticePalette.AccentStart, config.IsolateSection)
@@ -230,7 +299,7 @@ namespace osu.Game.Screens.Select
                                     },
                                     autoWarmupToggle = new PracticePillToggle(autoLabel, PracticePalette.AccentLoop, config.AutoLeadInMs > 0)
                                     {
-                                        TooltipText = "Auto-play the leading warmup (dimmed) with a 3-2-1 countdown. Duration configurable in Settings -> Torii -> Practice.",
+                                        TooltipText = "Auto-play the leading warmup (dimmed) with a 3-2-1 countdown. Configurable in Settings -> Torii -> Practice.",
                                         Toggled = v =>
                                         {
                                             config.AutoLeadInMs = v ? configuredAutoWarmupMs : 0;
@@ -238,34 +307,17 @@ namespace osu.Game.Screens.Select
                                             refreshUi();
                                         },
                                     },
-                                    noFailToggle = new PracticePillToggle("No Fail", PracticePalette.AccentEnd, config.NoFail)
-                                    {
-                                        TooltipText = "Prevent failing while practicing",
-                                        Toggled = v =>
-                                        {
-                                            config.NoFail = v;
-                                            refreshUi();
-                                        },
-                                    },
                                 },
                             },
-                            // Speed + Start CTA row
-                            new Container
+                            // Row 4: Full-width primary Start Practice CTA
+                            startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 32f, fontSize: 12.5f, horizontalPadding: 14f)
                             {
                                 RelativeSizeAxes = Axes.X,
-                                Height = 28f,
-                                Margin = new MarginPadding { Top = 2f },
-                                Children = new Drawable[]
-                                {
-                                    buildSpeedStepper(),
-                                    startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 28f, fontSize: 12f, horizontalPadding: 14f)
-                                    {
-                                        Anchor = Anchor.CentreRight,
-                                        Origin = Anchor.CentreRight,
-                                        Highlighted = true,
-                                        Action = launchPractice,
-                                    },
-                                },
+                                AutoSizeAxes = Axes.None,
+                                Margin = new MarginPadding { Top = 6f },
+                                Highlighted = true,
+                                TooltipText = "Start Practice (Enter)",
+                                Action = launchPractice,
                             },
                         },
                     },
@@ -276,14 +328,23 @@ namespace osu.Game.Screens.Select
         protected override void LoadComplete()
         {
             base.LoadComplete();
+            playfieldPreview.SetViewMode(activeView);
             refreshUi();
+        }
+
+        protected override void PopOut()
+        {
+            playfieldPreview?.StopPreviewPlayback(restoreMusic: !launchingPractice);
+            base.PopOut();
         }
 
         private void launchPractice()
         {
+            launchingPractice = true;
+            playfieldPreview.StopPreviewPlayback(restoreMusic: false);
             config.LoopCount = 0;
             Hide();
-            // Pass the shared config instance so fine-tuning made in the Pause Menu persists back onto Song Select's graph.
+            // Pass the shared config instance so fine-tuning made in Pause Menu persists back onto Song Select's graph.
             onStartPractice(config);
         }
 
@@ -298,185 +359,58 @@ namespace osu.Game.Screens.Select
             return base.OnKeyDown(e);
         }
 
-        private Drawable buildLeftAlignedTimeRow(bool isStart)
+        private void setActiveView(PracticePreviewViewMode mode)
         {
-            Color4 accent = isStart ? PracticePalette.AccentStart : PracticePalette.AccentEnd;
+            activeView = mode;
+            playfieldPreview.SetViewMode(mode);
+            refreshUi();
+        }
 
-            var valueText = new OsuSpriteText
+        private void updatePreviewPlayButton(bool playing)
+        {
+            if (!IsLoaded)
+                return;
+
+            playPreviewButton.Label = playing ? "Stop" : "Preview";
+            playPreviewButton.Highlighted = playing;
+        }
+
+        private void snapActiveEdgeToObject(double objectTime)
+        {
+            if (activeView == PracticePreviewViewMode.Start)
             {
-                Anchor = Anchor.CentreLeft,
-                Origin = Anchor.CentreLeft,
-                Font = OsuFont.Default.With(size: 12.5f, weight: FontWeight.Bold, fixedWidth: true),
-                Colour = accent,
-            };
-
-            if (isStart)
-                startText = valueText;
+                config.StartTime = objectTime;
+                if (config.EndTime < config.StartTime + PracticeSectionConfig.MIN_SECTION_MS)
+                    config.EndTime = Math.Min(config.BeatmapEndTime, config.StartTime + 5000.0);
+            }
             else
-                endText = valueText;
-
-            var row = new FillFlowContainer
             {
-                RelativeSizeAxes = Axes.X,
-                Height = 24f,
-                Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(4f, 0),
-                Children = new Drawable[]
-                {
-                    new Container
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Width = 34f,
-                        AutoSizeAxes = Axes.Y,
-                        Child = new OsuSpriteText
-                        {
-                            Text = isStart ? "Start" : "End",
-                            Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.SemiBold),
-                            Colour = PracticePalette.TextMuted,
-                        },
-                    },
-                    new Container
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Width = 58f,
-                        AutoSizeAxes = Axes.Y,
-                        Child = valueText,
-                    },
-                    new PracticeMiniButton("-1s", accent, height: 22f, fontSize: 10.5f, horizontalPadding: 5f)
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Action = () => nudge(isStart, -1000.0),
-                    },
-                    new PracticeMiniButton("-.1", accent, height: 22f, fontSize: 10.5f, horizontalPadding: 4f)
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Action = () => nudge(isStart, -100.0),
-                    },
-                    new PracticeMiniButton("+.1", accent, height: 22f, fontSize: 10.5f, horizontalPadding: 4f)
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Action = () => nudge(isStart, 100.0),
-                    },
-                    new PracticeMiniButton("+1s", accent, height: 22f, fontSize: 10.5f, horizontalPadding: 5f)
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Action = () => nudge(isStart, 1000.0),
-                    },
-                },
-            };
-
-            if (!isStart)
-            {
-                row.Add(new PracticeMiniButton("Full", accent, height: 22f, fontSize: 10.5f, horizontalPadding: 5f)
-                {
-                    Anchor = Anchor.CentreLeft,
-                    Origin = Anchor.CentreLeft,
-                    TooltipText = "Play until the end of the map",
-                    Action = () =>
-                    {
-                        config.EndTime = config.BeatmapEndTime;
-                        config.IsolateSection = false;
-                        config.ClampToBounds();
-                        onRangeAdjusted();
-                        refreshUi();
-                    },
-                });
+                config.EndTime = objectTime;
+                config.IsolateSection = true;
+                if (config.StartTime > config.EndTime - PracticeSectionConfig.MIN_SECTION_MS)
+                    config.StartTime = Math.Max(config.BeatmapStartTime, config.EndTime - 5000.0);
             }
 
-            return row;
-        }
-
-        private Drawable buildSpeedStepper()
-        {
-            speedText = new OsuSpriteText
-            {
-                Anchor = Anchor.Centre,
-                Origin = Anchor.Centre,
-                Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.SemiBold, fixedWidth: true),
-                Colour = PracticePalette.TextPrimary,
-                Margin = new MarginPadding { Horizontal = 4f },
-            };
-
-            return new FillFlowContainer
-            {
-                Anchor = Anchor.CentreLeft,
-                Origin = Anchor.CentreLeft,
-                AutoSizeAxes = Axes.X,
-                Height = 26f,
-                Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(3f, 0),
-                Children = new Drawable[]
-                {
-                    new PracticeMiniButton("-", PracticePalette.AccentStart, height: 26f, horizontalPadding: 7f)
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        TooltipText = "Slower (-0.05x)",
-                        Action = () => adjustSpeed(-PracticeSectionConfig.RATE_STEP),
-                    },
-                    new OsuClickableContainer
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        AutoSizeAxes = Axes.X,
-                        Height = 26f,
-                        Child = speedText,
-                        Action = () =>
-                        {
-                            config.PlaybackRate = 1.0;
-                            refreshUi();
-                        },
-                    },
-                    new PracticeMiniButton("+", PracticePalette.AccentStart, height: 26f, horizontalPadding: 7f)
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        TooltipText = "Faster (+0.05x)",
-                        Action = () => adjustSpeed(PracticeSectionConfig.RATE_STEP),
-                    },
-                },
-            };
-        }
-
-        private void snapStartToObject(double objectTime)
-        {
-            config.StartTime = objectTime;
-            if (config.EndTime < config.StartTime + PracticeSectionConfig.MIN_SECTION_MS)
-                config.EndTime = Math.Min(config.BeatmapEndTime, config.StartTime + 5000.0);
             config.ClampToBounds();
             onRangeAdjusted();
             refreshUi();
         }
 
-        private void stepStartObject(int delta)
-        {
-            double next = PracticeSectionFilter.StepHitObjectTime(beatmap, config.StartTime, delta);
-            snapStartToObject(next);
-        }
+        private void stepActiveEdgeObject(int delta) => stepEdge(activeView, delta);
 
-        private void nudge(bool isStart, double deltaMs)
+        private void stepEdge(PracticePreviewViewMode edge, int delta)
         {
-            if (isStart)
-                config.StartTime += deltaMs;
-            else
-                config.EndTime += deltaMs;
+            if (activeView != edge)
+            {
+                activeView = edge;
+                playfieldPreview.SetViewMode(edge);
+            }
 
-            config.ClampToBounds();
-            onRangeAdjusted();
-            refreshUi();
-        }
+            double next = edge == PracticePreviewViewMode.Start
+                ? PracticeSectionFilter.StepHitObjectTime(beatmap, config.StartTime, delta)
+                : PracticeSectionFilter.StepEndHitObjectTime(beatmap, config.EndTime, delta);
 
-        private void adjustSpeed(double delta)
-        {
-            config.PlaybackRate += delta;
-            config.ClampToBounds();
-            refreshUi();
+            snapActiveEdgeToObject(next);
         }
 
         private void refreshUi()
@@ -484,15 +418,24 @@ namespace osu.Game.Screens.Select
             if (!IsLoaded)
                 return;
 
-            startText.Text = PracticeSectionConfig.FormatTime(config.StartTime, showTenths: true);
-            endText.Text = PracticeSectionConfig.FormatTime(config.EndTime, showTenths: true);
-            speedText.Text = $"{config.PlaybackRate:0.00}x";
+            bool isStartView = activeView == PracticePreviewViewMode.Start;
+            Color4 viewAccent = isStartView ? PracticePalette.AccentStart : PracticePalette.AccentEnd;
+
+            Body.BorderColour = viewAccent.Opacity(0.48f);
+            playPreviewButton.Accent = viewAccent;
+            prevNoteButton.Accent = viewAccent;
+            nextNoteButton.Accent = viewAccent;
+            startCard.Active = isStartView;
+            endCard.Active = !isStartView;
+            startCard.TimeText = PracticeSectionConfig.FormatTime(config.StartTime, showTenths: true);
+            endCard.TimeText = PracticeSectionConfig.FormatTime(config.EndTime, showTenths: true);
+
+            fullEndButton.Alpha = config.IsEndAtBeatmapEnd && !config.IsolateSection ? 0f : 1f;
 
             isolateToggle.Active = config.IsolateSection;
             loopToggle.Active = config.LoopSection;
             autoWarmupToggle.Active = config.AutoLeadInMs > 0;
             autoWarmupToggle.Label = $"Auto {PracticeSectionConfig.FormatWarmupSeconds(config.AutoLeadInMs > 0 ? config.AutoLeadInMs : configuredAutoWarmupMs)}";
-            noFailToggle.Active = config.NoFail;
 
             playfieldPreview.UpdatePreview(beatmap, config.StartTime, config.EndTime, config.IsolateSection, config.AutoLeadInMs);
 

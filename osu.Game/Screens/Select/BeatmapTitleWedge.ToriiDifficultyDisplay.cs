@@ -614,6 +614,7 @@ namespace osu.Game.Screens.Select
                 private Color4 graphColour = Color4.White;
 
                 private PracticeSectionConfig? practiceConfig;
+                private PracticePreviewViewMode lastInteractedViewMode = PracticePreviewViewMode.Start;
                 private double lastRenderedPracticeStart = double.NaN;
                 private double lastRenderedPracticeEnd = double.NaN;
                 private bool hasSelection;
@@ -797,7 +798,8 @@ namespace osu.Game.Screens.Select
                         currentWorking?.Beatmap,
                         cfg => songSelect.StartPractice(cfg),
                         updateSelectionVisuals,
-                        ClearSelection);
+                        ClearSelection,
+                        lastInteractedViewMode);
                 }
 
                 public void ClearSelection()
@@ -1055,7 +1057,6 @@ namespace osu.Game.Screens.Select
                         bool defaultAuto = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultAutoWarmup) ?? false;
                         double autoSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeAutoWarmupSeconds) ?? (PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS / 1000.0);
                         double leadInSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeLeadInSeconds) ?? (PracticeSectionConfig.DEFAULT_LEAD_IN_MS / 1000.0);
-                        bool defaultNoFail = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultNoFail) ?? true;
 
                         practiceConfig = new PracticeSectionConfig
                         {
@@ -1065,8 +1066,6 @@ namespace osu.Game.Screens.Select
                             EndTime = endTime,
                             IsolateSection = true,
                             LoopSection = false,
-                            NoFail = defaultNoFail,
-                            PlaybackRate = 1.0,
                             LeadInMs = leadInSec * 1000.0,
                             AutoLeadInMs = defaultAuto ? autoSec * 1000.0 : 0.0,
                         };
@@ -1277,6 +1276,7 @@ namespace osu.Game.Screens.Select
                         if (distStart <= handle_grab_px && distStart <= distEnd)
                         {
                             dragMode = DragMode.StartHandle;
+                            lastInteractedViewMode = PracticePreviewViewMode.Start;
                             updateHandleHoverStates(mouseX);
                             this.HidePopover();
                             return true;
@@ -1285,6 +1285,7 @@ namespace osu.Game.Screens.Select
                         if (distEnd <= handle_grab_px)
                         {
                             dragMode = DragMode.EndHandle;
+                            lastInteractedViewMode = PracticePreviewViewMode.End;
                             updateHandleHoverStates(mouseX);
                             this.HidePopover();
                             return true;
@@ -1292,6 +1293,7 @@ namespace osu.Game.Screens.Select
                     }
 
                     dragMode = DragMode.SweepNewRange;
+                    lastInteractedViewMode = PracticePreviewViewMode.Start;
                     sweepAnchorTime = xToTime(mouseX);
                     this.HidePopover();
                     return true;

@@ -273,11 +273,6 @@ namespace osu.Game.Screens.Play.Practice
         };
 
         /// <summary>
-        /// Respect Practice Mode's NoFail toggle cleanly without requiring a synthetic mod.
-        /// </summary>
-        protected override bool CheckModsAllowFailure() => !Config.NoFail && base.CheckModsAllowFailure();
-
-        /// <summary>
         /// Suppress results screen when auto-looping so the section repeats seamlessly.
         /// When looping is off, show the unsubmitted Practice (P) results summary with Watch Replay enabled.
         /// </summary>
@@ -370,12 +365,6 @@ namespace osu.Game.Screens.Play.Practice
 
         protected override void StartGameplay()
         {
-            if (Math.Abs(Config.PlaybackRate - 1.0) > 0.001)
-            {
-                practiceTempoAdjustment = new BindableDouble(Config.PlaybackRate);
-                GameplayClockContainer.AdjustmentsFromMods.AddAdjustment(AdjustableProperty.Tempo, practiceTempoAdjustment);
-            }
-
             double targetStart = computeEffectiveStartTime();
             SetGameplayStartTime(targetStart);
             GameplayClockContainer.Start();
