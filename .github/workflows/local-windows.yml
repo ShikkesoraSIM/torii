@@ -32,10 +32,28 @@ jobs:
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         working-directory: client
     steps:
+      - name: Enforce release branch policy
+        working-directory: .
+        run: |
+          $ref = '${{ github.ref }}'
+          $version = '${{ inputs.version }}'
+          $isNova = $version -like '*-nova*'
+          $expectedRef = if ($isNova) { 'refs/heads/nova' } else { 'refs/heads/master' }
+          if ($ref -ne 'refs/heads/master' -and $ref -ne 'refs/heads/nova') {
+            Write-Error "BLOCKED: Releases can only be built from refs/heads/master or refs/heads/nova (got '$ref'). Merge into master/nova first."
+            exit 1
+          }
+          if ($ref -ne $expectedRef) {
+            Write-Error "BLOCKED: Version '$version' must be built from '$expectedRef', not '$ref'."
+            exit 1
+          }
+          Write-Host "Release branch policy OK: $version on $ref"
       - uses: actions/checkout@v4
         with:
           path: client
           persist-credentials: false
+      - name: Verify release contract and critical feature guards
+        run: python .github/scripts/test_release_contract.py
       - uses: actions/checkout@v4
         with:
           repository: ShikkesoraSIM/torii-framework

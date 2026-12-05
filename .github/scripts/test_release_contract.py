@@ -66,6 +66,32 @@ class ReleaseContractTests(unittest.TestCase):
             self.assertEqual(packed.getmember('torii').mode, 0o755)
             self.assertEqual(packed.getmember('data.json').mode, 0o644)
 
+    def test_release_workflow_enforces_master_and_nova_only(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        workflow = (repo_root / '.github' / 'workflows' / 'local-windows.yml').read_text(encoding='utf-8')
+        self.assertIn('Enforce release branch policy', workflow)
+        self.assertIn('refs/heads/master', workflow)
+        self.assertIn('refs/heads/nova', workflow)
+        self.assertIn('test_release_contract.py', workflow)
+
+    def test_critical_torii_features_present(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        required_files = [
+            'osu.Game/Screens/Play/HUD/HitErrorMeters/LegacyBarHitErrorMeter.cs',
+            'osu.Game/Torii/OpenFolders/OpenFoldersStore.cs',
+            'osu.Game/Overlays/Settings/Sections/Torii/ToriiOpenFoldersSettings.cs',
+            'osu.Game/Screens/Play/Practice/PracticePlayer.cs',
+        ]
+        for rel in required_files:
+            with self.subTest(file=rel):
+                self.assertTrue((repo_root / rel).is_file(), f'Missing critical Torii file: {rel}')
+
+        program_cs = (repo_root / 'osu.Desktop' / 'Program.cs').read_text(encoding='utf-8')
+        self.assertIn('SetProcessInformation', program_cs)
+
+        legacy_skin_cs = (repo_root / 'osu.Game' / 'Skinning' / 'LegacySkin.cs').read_text(encoding='utf-8')
+        self.assertIn('new LegacyBarHitErrorMeter()', legacy_skin_cs)
+
 
 if __name__ == '__main__':
     unittest.main()
