@@ -302,20 +302,15 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 4: Right-anchored compact Start Practice primary CTA flush with Auto / End View / Clear
-                            new Container
+                            // Row 4: Full-width compact Start Practice primary CTA spanning cleanly from Isolate/Start to Auto/End
+                            startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 28f, fontSize: 12f, horizontalPadding: 14f, icon: FontAwesome.Solid.Play)
                             {
+                                AutoSizeAxes = Axes.None,
                                 RelativeSizeAxes = Axes.X,
-                                Height = 28f,
                                 Margin = new MarginPadding { Top = 3f },
-                                Child = startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 28f, fontSize: 12f, horizontalPadding: 14f, icon: FontAwesome.Solid.Play)
-                                {
-                                    Anchor = Anchor.CentreRight,
-                                    Origin = Anchor.CentreRight,
-                                    Highlighted = true,
-                                    TooltipText = "Start Practice (Enter)",
-                                    Action = launchPractice,
-                                },
+                                Highlighted = true,
+                                TooltipText = "Start Practice (Enter)",
+                                Action = launchPractice,
                             },
                         },
                     },
