@@ -1051,8 +1051,17 @@ namespace osu.Game.Database
             try { storage.DeleteDirectory($"{realmFilename}.management"); } catch { }
         }
 
+        private RealmConfiguration? defaultConfiguration;
+
         private RealmConfiguration getConfiguration(string? filename = null)
         {
+            if (filename == null)
+            {
+                var cached = Volatile.Read(ref defaultConfiguration);
+                if (cached != null)
+                    return cached;
+            }
+
             // This is currently the only usage of temporary files at the osu! side.
             // If we use the temporary folder in more situations in the future, this should be moved to a higher level (helper method or OsuGameBase).
             string tempPathLocation = Path.Combine(Path.GetTempPath(), @"torii");
@@ -1068,6 +1077,9 @@ namespace osu.Game.Database
 
             if (!IsSchemaV53)
                 config.Schema = schema_v52.Value;
+
+            if (filename == null)
+                Volatile.Write(ref defaultConfiguration, config);
 
             return config;
         }
