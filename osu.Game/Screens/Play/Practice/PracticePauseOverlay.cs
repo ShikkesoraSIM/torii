@@ -83,7 +83,7 @@ namespace osu.Game.Screens.Play.Practice
         private readonly double initialEnd;
         private readonly bool initialIsolate;
         private readonly bool initialNoFail;
-        private readonly int initialAutoLeadIn;
+        private readonly double initialAutoLeadInMs;
         private readonly double initialRate;
 
         [Resolved]
@@ -103,7 +103,7 @@ namespace osu.Game.Screens.Play.Practice
         private OsuSpriteText speedValueText = null!;
         private PracticePillToggle isolateToggle = null!;
         private PracticePillToggle loopToggle = null!;
-        private PracticePillToggle auto4Toggle = null!;
+        private PracticePillToggle autoWarmupToggle = null!;
         private PracticePillToggle noFailToggle = null!;
         private PracticeMiniButton saveReplayButton = null!;
         private PracticeMiniButton applyRestartButton = null!;
@@ -119,7 +119,7 @@ namespace osu.Game.Screens.Play.Practice
             initialEnd = config.EndTime;
             initialIsolate = config.IsolateSection;
             initialNoFail = config.NoFail;
-            initialAutoLeadIn = config.AutoLeadInCount;
+            initialAutoLeadInMs = config.AutoLeadInMs;
             initialRate = config.PlaybackRate;
 
             Width = 720f;
@@ -283,12 +283,13 @@ namespace osu.Game.Screens.Play.Practice
                                                             refreshUi();
                                                         },
                                                     },
-                                                    auto4Toggle = new PracticePillToggle("Auto 4", PracticePalette.AccentLoop, config.AutoLeadInCount > 0)
+                                                    autoWarmupToggle = new PracticePillToggle("Auto 3s", PracticePalette.AccentLoop, config.AutoLeadInMs > 0)
                                                     {
-                                                        TooltipText = "Auto-hit the first 4 notes with a 3-2-1 countdown before manual play",
+                                                        TooltipText = "Auto-play the first 3 seconds (dimmed) with a 3-2-1 countdown before manual play",
                                                         Toggled = v =>
                                                         {
-                                                            config.AutoLeadInCount = v ? 4 : 0;
+                                                            config.AutoLeadInMs = v ? PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS : 0;
+                                                            config.LegacyAutoLeadInCount = 0;
                                                             player.RefreshHudBadge();
                                                             refreshUi();
                                                         },
@@ -314,7 +315,7 @@ namespace osu.Game.Screens.Play.Practice
                                                 Margin = new MarginPadding { Top = 2f },
                                                 Children = new Drawable[]
                                                 {
-                                                    saveReplayButton = new PracticeMiniButton("Save Replay (P)", PracticePalette.AccentLoop, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                                    saveReplayButton = new PracticeMiniButton("Save Replay (P)", PracticePalette.AccentPractice, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
                                                     {
                                                         Anchor = Anchor.CentreLeft,
                                                         Origin = Anchor.CentreLeft,
@@ -611,7 +612,7 @@ namespace osu.Game.Screens.Play.Practice
                 return;
 
             scrubber.SetRange(config.BeatmapStartTime, config.BeatmapEndTime, config.StartTime, config.EndTime, player.CurrentGameplayTime);
-            playfieldPreview.UpdatePreview(beatmap.Value?.Beatmap, config.StartTime, config.EndTime, config.IsolateSection, config.AutoLeadInCount);
+            playfieldPreview.UpdatePreview(beatmap.Value?.Beatmap, config.StartTime, config.EndTime, config.IsolateSection, config.AutoLeadInMs);
 
             startTimeText.Text = PracticeSectionConfig.FormatTime(config.StartTime, showTenths: true);
             endTimeText.Text = PracticeSectionConfig.FormatTime(config.EndTime, showTenths: true);
@@ -619,7 +620,7 @@ namespace osu.Game.Screens.Play.Practice
 
             isolateToggle.Active = config.IsolateSection;
             loopToggle.Active = config.LoopSection;
-            auto4Toggle.Active = config.AutoLeadInCount > 0;
+            autoWarmupToggle.Active = config.AutoLeadInMs > 0;
             noFailToggle.Active = config.NoFail;
 
             int objCount = PracticeSectionFilter.CountObjectsInRange(beatmap.Value?.Beatmap, config.StartTime, config.EndTime, config.IsolateSection);
@@ -641,7 +642,7 @@ namespace osu.Game.Screens.Play.Practice
                 || Math.Abs(config.EndTime - initialEnd) > 1.0
                 || config.IsolateSection != initialIsolate
                 || config.NoFail != initialNoFail
-                || config.AutoLeadInCount != initialAutoLeadIn
+                || Math.Abs(config.AutoLeadInMs - initialAutoLeadInMs) > 1.0
                 || Math.Abs(config.PlaybackRate - initialRate) > 0.001;
 
             applyRestartButton.Highlighted = needsRestart;

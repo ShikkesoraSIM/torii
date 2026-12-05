@@ -44,7 +44,7 @@ namespace osu.Game.Screens.Play.Practice
         private double startTime;
         private double endTime;
         private bool isolate;
-        private int autoLeadInCount;
+        private double autoLeadInMs;
 
         public Action<double>? OnObjectSelected;
 
@@ -101,13 +101,13 @@ namespace osu.Game.Screens.Play.Practice
             };
         }
 
-        public void UpdatePreview(IBeatmap? targetBeatmap, double start, double end, bool isolateSection, int autoLeadIn)
+        public void UpdatePreview(IBeatmap? targetBeatmap, double start, double end, bool isolateSection, double autoLeadInDurationMs)
         {
             beatmap = targetBeatmap;
             startTime = start;
             endTime = end;
             isolate = isolateSection;
-            autoLeadInCount = autoLeadIn;
+            autoLeadInMs = autoLeadInDurationMs;
 
             rebuildLayout.Invalidate();
         }
@@ -152,6 +152,22 @@ namespace osu.Game.Screens.Play.Practice
             int windowStart = Math.Max(0, firstIdx - max_preceding_context);
             int windowEnd = Math.Min(all.Count - 1, firstIdx + max_upcoming_objects - 1);
 
+            double firstStartTime = all[firstIdx].StartTime;
+            double autoCutoffTime = autoLeadInMs > 0 ? firstStartTime + autoLeadInMs : double.NegativeInfinity;
+
+            // Determine exact first manual hit object index (always leaving at least 1 manual note if possible).
+            int firstManualRel = 0;
+            if (autoLeadInMs > 0)
+            {
+                for (int i = firstIdx; i <= windowEnd; i++)
+                {
+                    if (all[i].StartTime < autoCutoffTime && i < all.Count - 1)
+                        firstManualRel = (i - firstIdx) + 1;
+                    else
+                        break;
+                }
+            }
+
             var slice = new List<(HitObject Obj, int GlobalIndex, int RelFromStart, Vector2 NormPos)>();
             bool has2D = all[firstIdx] is IHasPosition;
 
@@ -186,76 +202,99 @@ namespace osu.Game.Screens.Play.Practice
                 return;
             }
 
-            footerHint.Text = autoLeadInCount > 0
-                ? $"Note #{firstIdx + 1} (Auto {Math.Min(autoLeadInCount, Math.Max(0, slice.Count - 1))}) · Click to snap"
+            footerHint.Text = autoLeadInMs > 0
+                ? $"Note #{firstIdx + 1} (Auto {autoLeadInMs / 1000.0:0.#}s) · Click to snap"
                 : $"Note #{firstIdx + 1} · Click circle to snap";
 
             float w = canvas.DrawWidth;
             float hCanvas = canvas.DrawHeight;
 
-            // 1. Sequence connector line between upcoming notes
-            if (slice.Count >= 2)
-            {
-                var seqPath = new Path
-                {
-                    AutoSizeAxes = Axes.None,
-                    RelativeSizeAxes = Axes.Both,
-                    PathRadius = 0.85f,
-                    Colour = Color4.White.Opacity(0.14f),
-                };
+            // Preserve true 4:3 playfield aspect ratio inside the canvas so slider curves never stretch.
+            float scale = Math.Min(w / playfield_width, hCanvas / playfield_height);
+            float offsetX = (w - playfield_width * scale) * 0.5f;
+            float offsetY = (hCanvas - playfield_height * scale) * 0.5f;
 
-                foreach (var item in slice)
-                {
-                    if (item.RelFromStart >= 0)
-                        seqPath.AddVertex(new Vector2(item.NormPos.X * w, item.NormPos.Y * hCanvas));
-                }
+            Vector2 toCanvas(Vector2 playfieldPos) => new Vector2(
+                offsetX + Math.Clamp(playfieldPos.X, 0f, playfield_width) * scale,
+                offsetY + Math.Clamp(playfieldPos.Y, 0f, playfield_height) * scale);
 
-                if (seqPath.Vertices.Count >= 2)
-                    canvas.Add(seqPath);
-            }
-
-            // 2. Slider body previews (subtle curved path)
-            foreach (var item in slice)
-            {
-                if (item.Obj is IHasPath hasPath && item.Obj is IHasPosition hasPos && hasPath.Path != null)
-                {
-                    var sliderPath = new Path
-                    {
-                        AutoSizeAxes = Axes.None,
-                        RelativeSizeAxes = Axes.Both,
-                        PathRadius = 2.6f,
-                        Colour = getNoteColour(item.RelFromStart, out float sAlpha).Opacity(sAlpha * 0.42f),
-                    };
-
-                    const int samples = 7;
-                    for (int s = 0; s <= samples; s++)
-                    {
-                        Vector2 p = hasPos.Position + hasPath.Path.PositionAt(s / (float)samples);
-                        float nx = Math.Clamp(p.X / playfield_width, 0f, 1f);
-                        float ny = Math.Clamp(p.Y / playfield_height, 0f, 1f);
-                        sliderPath.AddVertex(new Vector2(nx * w, ny * hCanvas));
-                    }
-
-                    canvas.Add(sliderPath);
-                }
-            }
-
-            // 3. Draw clickable note markers in reverse order so note #1 sits cleanly on top
+            // 1. Slider body previews (clean smooth curves anchored accurately via PositionInBoundingBox, NO followpoints)
             for (int idx = slice.Count - 1; idx >= 0; idx--)
             {
                 var item = slice[idx];
-                Color4 colour = getNoteColour(item.RelFromStart, out float alpha);
-                bool isPrimaryStart = (autoLeadInCount == 0 && item.RelFromStart == 0)
-                    || (autoLeadInCount > 0 && item.RelFromStart == autoLeadInCount);
-                bool isAutoNote = autoLeadInCount > 0 && item.RelFromStart >= 0 && item.RelFromStart < autoLeadInCount;
+                if (item.Obj is IHasPath hasPath && item.Obj is IHasPosition hasPos && hasPath.Path != null)
+                {
+                    Color4 sliderColour = getNoteColour(item.RelFromStart, firstManualRel, out float sAlpha);
+                    const int samples = 24;
+                    var pts = new Vector2[samples + 1];
+
+                    for (int s = 0; s <= samples; s++)
+                        pts[s] = toCanvas(hasPos.Position + hasPath.Path.PositionAt(s / (float)samples));
+
+                    // Skip degenerate zero-length slider paths
+                    if ((pts[samples] - pts[0]).LengthSquared < 1f)
+                        continue;
+
+                    var borderPath = new SmoothPath
+                    {
+                        Anchor = Anchor.TopLeft,
+                        Origin = Anchor.TopLeft,
+                        PathRadius = 6.2f,
+                        Colour = sliderColour.Opacity(sAlpha * 0.55f),
+                    };
+
+                    var fillPath = new SmoothPath
+                    {
+                        Anchor = Anchor.TopLeft,
+                        Origin = Anchor.TopLeft,
+                        PathRadius = 4.6f,
+                        Colour = new Color4(18, 22, 34, 255).Opacity(sAlpha * 0.88f),
+                    };
+
+                    for (int s = 0; s <= samples; s++)
+                    {
+                        borderPath.AddVertex(pts[s]);
+                        fillPath.AddVertex(pts[s]);
+                    }
+
+                    // PositionInBoundingBox(Zero) returns -vertexBounds.TopLeft, so negating places vertex (pts[0]) at exact pts[0].
+                    borderPath.Position = -borderPath.PositionInBoundingBox(Vector2.Zero);
+                    fillPath.Position = -fillPath.PositionInBoundingBox(Vector2.Zero);
+
+                    canvas.Add(borderPath);
+                    canvas.Add(fillPath);
+
+                    // Clean subtle tail cap dot at the end of the slider
+                    canvas.Add(new Circle
+                    {
+                        Anchor = Anchor.TopLeft,
+                        Origin = Anchor.Centre,
+                        Position = pts[samples],
+                        Size = new Vector2(4.2f),
+                        Colour = sliderColour.Opacity(sAlpha * 0.72f),
+                    });
+                }
+            }
+
+            // 2. Draw clickable note markers in reverse order so the primary start note sits cleanly on top
+            for (int idx = slice.Count - 1; idx >= 0; idx--)
+            {
+                var item = slice[idx];
+                Color4 colour = getNoteColour(item.RelFromStart, firstManualRel, out float alpha);
+                bool isPrimaryStart = item.RelFromStart == firstManualRel;
+                bool isAutoNote = autoLeadInMs > 0 && item.RelFromStart >= 0 && item.RelFromStart < firstManualRel;
 
                 string badgeText;
                 if (item.RelFromStart < 0)
                     badgeText = $"{item.RelFromStart}";
                 else if (isAutoNote)
-                    badgeText = $"A{item.RelFromStart + 1}";
+                    badgeText = "A";
                 else
-                    badgeText = $"{(autoLeadInCount > 0 ? item.RelFromStart - autoLeadInCount + 1 : item.RelFromStart + 1)}";
+                    badgeText = $"{item.RelFromStart - firstManualRel + 1}";
+
+                Vector2 markerPos = has2D && item.Obj is IHasPosition objPos
+                    ? toCanvas(objPos.Position)
+                    : new Vector2(item.NormPos.X * w, item.NormPos.Y * hCanvas);
 
                 double capturedTime = item.Obj.StartTime;
                 var marker = new PlayfieldNoteMarker(
@@ -269,35 +308,36 @@ namespace osu.Game.Screens.Play.Practice
                 {
                     Anchor = Anchor.TopLeft,
                     Origin = Anchor.Centre,
-                    Position = new Vector2(item.NormPos.X * w, item.NormPos.Y * hCanvas),
+                    Position = markerPos,
                 };
 
                 canvas.Add(marker);
             }
         }
 
-        private Color4 getNoteColour(int relFromStart, out float alpha)
+        private Color4 getNoteColour(int relFromStart, int firstManualRel, out float alpha)
         {
             if (relFromStart < 0)
             {
-                alpha = 0.32f;
+                alpha = 0.28f;
                 return Color4.White;
             }
 
-            if (autoLeadInCount > 0 && relFromStart < autoLeadInCount)
+            if (autoLeadInMs > 0 && relFromStart < firstManualRel)
             {
-                alpha = 0.90f;
+                // Dimmed ghosted appearance matching how Auto 3s notes render in gameplay
+                alpha = 0.45f;
                 return PracticePalette.AccentLoop;
             }
 
-            if ((autoLeadInCount == 0 && relFromStart == 0) || (autoLeadInCount > 0 && relFromStart == autoLeadInCount))
+            if (relFromStart == firstManualRel)
             {
                 alpha = 1.0f;
                 return PracticePalette.AccentStart;
             }
 
-            int stepsAhead = autoLeadInCount > 0 ? relFromStart - autoLeadInCount : relFromStart;
-            alpha = Math.Clamp(0.82f - stepsAhead * 0.055f, 0.34f, 0.82f);
+            int stepsAhead = relFromStart - firstManualRel;
+            alpha = Math.Clamp(0.84f - stepsAhead * 0.055f, 0.36f, 0.84f);
             return Color4Extensions.FromHex("#CBD5E1");
         }
 

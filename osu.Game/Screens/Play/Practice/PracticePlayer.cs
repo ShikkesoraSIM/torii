@@ -20,16 +20,28 @@ using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play.Leaderboards;
 using osu.Game.Screens.Ranking;
+using osuTK.Graphics;
 
 namespace osu.Game.Screens.Play.Practice
 {
     /// <summary>
-    /// Shared helper for auto-hitting the leading warmup notes in both live <see cref="PracticePlayer"/>
+    /// Shared helper for time-based Auto 3s warmup dimming + auto-hitting in both live <see cref="PracticePlayer"/>
     /// and saved Practice replays inside <see cref="ReplayPlayer"/>.
     /// </summary>
     internal static class PracticeWarmupHelper
     {
-        public static HashSet<HitObject> CollectWarmupObjects(IBeatmap beatmap, int autoLeadInCount, out double manualStartTime, out int actualAutoCount)
+        /// <summary>
+        /// Dimmed translucent tint applied to Auto 3s warmup notes while manual playable notes stay full brightness (Color4.White).
+        /// Uses <see cref="Drawable.Colour"/> (which multiplies RGBA independently of FadeIn/FadeOut Alpha transforms).
+        /// </summary>
+        public static readonly Color4 WarmupDimColour = new Color4(0.55f, 0.58f, 0.68f, 0.42f);
+
+        public static HashSet<HitObject> CollectWarmupObjects(
+            IBeatmap beatmap,
+            double autoLeadInMs,
+            int legacyAutoLeadInCount,
+            out double manualStartTime,
+            out int actualAutoCount)
         {
             var set = new HashSet<HitObject>();
 
@@ -40,14 +52,39 @@ namespace osu.Game.Screens.Play.Practice
                 return set;
             }
 
-            if (autoLeadInCount <= 0 || beatmap.HitObjects.Count <= 1)
+            if (beatmap.HitObjects.Count <= 1 || (autoLeadInMs <= 0 && legacyAutoLeadInCount <= 0))
             {
                 manualStartTime = beatmap.HitObjects[0].StartTime;
                 actualAutoCount = 0;
                 return set;
             }
 
-            actualAutoCount = Math.Min(autoLeadInCount, beatmap.HitObjects.Count - 1);
+            if (autoLeadInMs > 0)
+            {
+                double cutoffTime = beatmap.HitObjects[0].StartTime + autoLeadInMs;
+                int count = 0;
+
+                // Always leave at least the final hit object for manual play.
+                for (int i = 0; i < beatmap.HitObjects.Count - 1; i++)
+                {
+                    if (beatmap.HitObjects[i].StartTime < cutoffTime)
+                    {
+                        collectRecursive(beatmap.HitObjects[i], set);
+                        count++;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+
+                actualAutoCount = count;
+                manualStartTime = beatmap.HitObjects[actualAutoCount].StartTime;
+                return set;
+            }
+
+            // Backwards compatibility for v1 saved practice replays that stored note count.
+            actualAutoCount = Math.Min(legacyAutoLeadInCount, beatmap.HitObjects.Count - 1);
             manualStartTime = beatmap.HitObjects[actualAutoCount].StartTime;
 
             for (int i = 0; i < actualAutoCount; i++)
@@ -64,25 +101,45 @@ namespace osu.Game.Screens.Play.Practice
                 collectRecursive(nested, set);
         }
 
-        public static void ProcessWarmupAutoHits(IEnumerable<DrawableHitObject> aliveObjects, HashSet<HitObject> warmupObjects, double currentTime)
+        public static void ApplyWarmupVisualsAndAutoHits(
+            IEnumerable<DrawableHitObject> aliveObjects,
+            HashSet<HitObject> warmupObjects,
+            HashSet<DrawableHitObject> dimmedDrawables,
+            double currentTime,
+            bool applyAutoHits)
         {
-            if (warmupObjects.Count == 0)
+            if (warmupObjects.Count == 0 && dimmedDrawables.Count == 0)
                 return;
 
             foreach (var dho in aliveObjects)
-                processDrawable(dho, warmupObjects, currentTime);
+                processDrawable(dho, warmupObjects, dimmedDrawables, currentTime, applyAutoHits);
         }
 
-        private static void processDrawable(DrawableHitObject dho, HashSet<HitObject> warmupObjects, double currentTime)
+        private static void processDrawable(
+            DrawableHitObject dho,
+            HashSet<HitObject> warmupObjects,
+            HashSet<DrawableHitObject> dimmedDrawables,
+            double currentTime,
+            bool applyAutoHits)
         {
-            if (!warmupObjects.Contains(dho.HitObject))
-                return;
+            bool isWarmup = warmupObjects.Contains(dho.HitObject);
 
-            // Resolve nested hit objects (slider head, ticks, repeats, tail) in time order first.
+            if (isWarmup)
+            {
+                // Dim warmup notes visually so the player immediately sees which notes are auto-played vs manual.
+                dho.Colour = WarmupDimColour;
+                dimmedDrawables.Add(dho);
+            }
+            else if (dimmedDrawables.Remove(dho))
+            {
+                // Restore full brightness when a pooled DrawableHitObject is recycled for a manual note.
+                dho.Colour = Color4.White;
+            }
+
             foreach (var nested in dho.NestedHitObjects)
-                processDrawable(nested, warmupObjects, currentTime);
+                processDrawable(nested, warmupObjects, dimmedDrawables, currentTime, applyAutoHits);
 
-            if (!dho.Judged && currentTime >= dho.HitObject.GetEndTime() - 1.0)
+            if (isWarmup && applyAutoHits && !dho.Judged && currentTime >= dho.HitObject.GetEndTime() - 1.0)
                 dho.ForceMaxResult();
         }
     }
@@ -90,7 +147,7 @@ namespace osu.Game.Screens.Play.Practice
     /// <summary>
     /// Dedicated Practice Mode player inheriting directly from <see cref="Player"/> (never <see cref="SubmittingPlayer"/>).
     /// Guarantees zero online score submission and zero spectator broadcast, while supporting exact beatmap section isolation,
-    /// automatic looping, optional 4-note auto-hit warmup with 3-2-1 countdown, playback speed scaling,
+    /// automatic looping, optional 3-second dimmed auto-hit warmup with 3-2-1 countdown, playback speed scaling,
     /// and local Rank P practice replay saving via <see cref="ReplayExtrasType.PracticeSession"/>.
     /// </summary>
     public partial class PracticePlayer : Player
@@ -101,9 +158,6 @@ namespace osu.Game.Screens.Play.Practice
         [Cached(typeof(IGameplayLeaderboardProvider))]
         private readonly EmptyGameplayLeaderboardProvider leaderboardProvider = new EmptyGameplayLeaderboardProvider();
 
-        [Resolved(CanBeNull = true)]
-        private ReplayExtrasStore? replayExtrasStore { get; set; }
-
         public PracticeSectionConfig Config { get; }
 
         private PracticeSliceSummary sliceSummary;
@@ -112,6 +166,7 @@ namespace osu.Game.Screens.Play.Practice
         private bool loopTriggered;
 
         private HashSet<HitObject> autoLeadInObjects = new HashSet<HitObject>();
+        private readonly HashSet<DrawableHitObject> dimmedWarmupDrawables = new HashSet<DrawableHitObject>();
         private double manualPlayStartTime;
         private int actualAutoLeadInCount;
 
@@ -157,14 +212,14 @@ namespace osu.Game.Screens.Play.Practice
 
             await base.ImportScore(score).ConfigureAwait(false);
 
-            if (replayExtrasStore != null && !string.IsNullOrEmpty(score.ScoreInfo.Hash))
+            if (ReplayExtrasStore != null && !string.IsNullOrEmpty(score.ScoreInfo.Hash))
             {
                 try
                 {
-                    replayExtrasStore.Write(
+                    ReplayExtrasStore.Write(
                         score.ScoreInfo.Hash,
                         ReplayExtrasType.PracticeSession,
-                        PracticeReplayMetadata.From(Config, sliceSummary).ToBytes());
+                        PracticeReplayMetadata.From(Config, sliceSummary, computeEffectiveStartTime()).ToBytes());
                 }
                 catch (Exception ex)
                 {
@@ -247,7 +302,8 @@ namespace osu.Game.Screens.Play.Practice
 
             autoLeadInObjects = PracticeWarmupHelper.CollectWarmupObjects(
                 GameplayState.Beatmap,
-                Config.AutoLeadInCount,
+                Config.AutoLeadInMs,
+                Config.LegacyAutoLeadInCount,
                 out manualPlayStartTime,
                 out actualAutoLeadInCount);
 
@@ -260,9 +316,9 @@ namespace osu.Game.Screens.Play.Practice
                 Depth = -100,
             });
 
-            // 3 -> 2 -> 1 -> GO! countdown overlay synced to beat length leading into manual control.
+            // 3 -> 2 -> 1 -> GO! countdown overlay leading into manual control.
             double beatLength = GameplayState.Beatmap.ControlPointInfo.TimingPointAt(manualPlayStartTime).BeatLength;
-            HUDOverlay.Add(countdownOverlay = new PracticeCountdownOverlay(manualPlayStartTime, beatLength, actualAutoLeadInCount)
+            HUDOverlay.Add(countdownOverlay = new PracticeCountdownOverlay(manualPlayStartTime, beatLength, Config.AutoLeadInMs, actualAutoLeadInCount)
             {
                 Depth = -95,
             });
@@ -315,13 +371,16 @@ namespace osu.Game.Screens.Play.Practice
             // Update 3-2-1-GO countdown overlay.
             countdownOverlay?.UpdateCountdown(currentTime);
 
-            // Auto-hit leading warmup notes cleanly on beat when Auto 4 is enabled.
-            if (autoLeadInObjects.Count > 0 && GameplayClockContainer.IsRunning && currentTime <= manualPlayStartTime + 300.0)
+            // Apply dimmed visuals to Auto 3s warmup notes (and restore full brightness on pooled manual notes),
+            // auto-hitting warmup notes cleanly on beat while gameplay is running.
+            if (autoLeadInObjects.Count > 0 || dimmedWarmupDrawables.Count > 0)
             {
-                PracticeWarmupHelper.ProcessWarmupAutoHits(
+                PracticeWarmupHelper.ApplyWarmupVisualsAndAutoHits(
                     DrawableRuleset.Playfield.HitObjectContainer.AliveObjects,
                     autoLeadInObjects,
-                    currentTime);
+                    dimmedWarmupDrawables,
+                    currentTime,
+                    applyAutoHits: GameplayClockContainer.IsRunning && currentTime <= manualPlayStartTime + 350.0);
             }
 
             // Dim HUD pill gently during active play so it stays out of the way.

@@ -28,12 +28,149 @@ namespace osu.Game.Screens.Play.Practice
         public static readonly Color4 SurfaceElevated = new Color4(24, 26, 36, 255);
         public static readonly Color4 SurfaceHover = new Color4(36, 40, 56, 255);
         public static readonly Color4 BorderSubtle = Color4.White.Opacity(0.11f);
-        public static readonly Color4 AccentStart = Color4Extensions.FromHex("#38BDF8"); // Sky cyan
-        public static readonly Color4 AccentEnd = Color4Extensions.FromHex("#FB923C");   // Warm amber
-        public static readonly Color4 AccentLoop = Color4Extensions.FromHex("#34D399");  // Emerald
+        public static readonly Color4 AccentStart = Color4Extensions.FromHex("#38BDF8");    // Sky cyan
+        public static readonly Color4 AccentEnd = Color4Extensions.FromHex("#FB923C");      // Warm amber
+        public static readonly Color4 AccentLoop = Color4Extensions.FromHex("#34D399");     // Emerald
+        public static readonly Color4 AccentPractice = Color4Extensions.FromHex("#8B5CF6"); // Electric violet (Rank P)
         public static readonly Color4 AccentWarn = Color4Extensions.FromHex("#FBBF24");
         public static readonly Color4 TextPrimary = Color4.White.Opacity(0.95f);
         public static readonly Color4 TextMuted = Color4.White.Opacity(0.58f);
+    }
+
+    /// <summary>
+    /// Apple-style translucent glass grab handle for Practice Start (blue) and End (orange) markers.
+    /// Wraps the notch in a frosted tinted capsule that smoothly scales up and illuminates on hover/drag
+    /// so it is unmistakable which edge will be adjusted.
+    /// </summary>
+    internal partial class PracticeRangeHandle : CompositeDrawable
+    {
+        private readonly Color4 accent;
+
+        private Box guideLine = null!;
+        private Container halo = null!;
+        private Container glassPill = null!;
+        private Box glassFill = null!;
+        private Box notchGrip = null!;
+
+        private bool isHighlighted;
+        private bool isDragging;
+
+        public PracticeRangeHandle(Color4 accent)
+        {
+            this.accent = accent;
+
+            Anchor = Anchor.TopLeft;
+            Origin = Anchor.TopCentre;
+            RelativePositionAxes = Axes.X;
+            RelativeSizeAxes = Axes.Y;
+            Width = 18f;
+        }
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            InternalChildren = new Drawable[]
+            {
+                // Full-height vertical guide line
+                guideLine = new Box
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    RelativeSizeAxes = Axes.Y,
+                    Width = 2f,
+                    Colour = accent.Opacity(0.92f),
+                },
+                // Soft translucent outer glow halo (visible on hover / drag)
+                halo = new Container
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Size = new Vector2(18f, 28f),
+                    Masking = true,
+                    CornerRadius = 9f,
+                    Alpha = 0f,
+                    Child = new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Colour = accent.Opacity(0.28f),
+                    },
+                },
+                // Translucent glass grab capsule containing the notch
+                glassPill = new Container
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Size = new Vector2(12f, 22f),
+                    Masking = true,
+                    CornerRadius = 6f,
+                    BorderThickness = 1.25f,
+                    BorderColour = accent.Opacity(0.85f),
+                    Children = new Drawable[]
+                    {
+                        glassFill = new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = accent.Opacity(0.26f),
+                        },
+                        notchGrip = new Box
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            Size = new Vector2(2.4f, 10f),
+                            Colour = Color4.White.Opacity(0.92f),
+                        },
+                    },
+                },
+            };
+        }
+
+        public void SetInteractionState(bool hovered, bool dragging)
+        {
+            if (isHighlighted == hovered && isDragging == dragging)
+                return;
+
+            isHighlighted = hovered;
+            isDragging = dragging;
+
+            if (!IsLoaded)
+                return;
+
+            const double dur = 140;
+
+            if (dragging)
+            {
+                guideLine.ResizeWidthTo(3.2f, dur, Easing.OutQuint);
+                guideLine.FadeColour(accent.Lighten(0.18f), dur, Easing.OutQuint);
+                halo.FadeTo(1f, dur, Easing.OutQuint);
+                halo.ScaleTo(1.18f, dur, Easing.OutQuint);
+                glassPill.ScaleTo(1.24f, dur, Easing.OutQuint);
+                glassPill.BorderColour = Color4.White.Opacity(0.96f);
+                glassFill.FadeColour(accent.Opacity(0.55f), dur, Easing.OutQuint);
+                notchGrip.ResizeHeightTo(12f, dur, Easing.OutQuint);
+            }
+            else if (hovered)
+            {
+                guideLine.ResizeWidthTo(2.8f, dur, Easing.OutQuint);
+                guideLine.FadeColour(accent.Lighten(0.12f), dur, Easing.OutQuint);
+                halo.FadeTo(0.82f, dur, Easing.OutQuint);
+                halo.ScaleTo(1.08f, dur, Easing.OutQuint);
+                glassPill.ScaleTo(1.17f, dur, Easing.OutQuint);
+                glassPill.BorderColour = Color4.White.Opacity(0.85f);
+                glassFill.FadeColour(accent.Opacity(0.42f), dur, Easing.OutQuint);
+                notchGrip.ResizeHeightTo(11f, dur, Easing.OutQuint);
+            }
+            else
+            {
+                guideLine.ResizeWidthTo(2f, 160, Easing.OutQuint);
+                guideLine.FadeColour(accent.Opacity(0.92f), 160, Easing.OutQuint);
+                halo.FadeOut(160, Easing.OutQuint);
+                halo.ScaleTo(1f, 160, Easing.OutQuint);
+                glassPill.ScaleTo(1f, 160, Easing.OutQuint);
+                glassPill.BorderColour = accent.Opacity(0.85f);
+                glassFill.FadeColour(accent.Opacity(0.26f), 160, Easing.OutQuint);
+                notchGrip.ResizeHeightTo(10f, 160, Easing.OutQuint);
+            }
+        }
     }
 
     internal partial class PracticePillToggle : OsuClickableContainer, IHasTooltip
@@ -281,7 +418,7 @@ namespace osu.Game.Screens.Play.Practice
         [BackgroundDependencyLoader]
         private void load()
         {
-            Color4 accent = isReplay ? PracticePalette.AccentLoop : PracticePalette.AccentStart;
+            Color4 accent = isReplay ? PracticePalette.AccentPractice : PracticePalette.AccentStart;
 
             Masking = true;
             CornerRadius = 11f;
@@ -344,8 +481,10 @@ namespace osu.Game.Screens.Play.Practice
             if (config.IsolateSection)
                 parts.Add("ISOLATED");
 
-            if (config.AutoLeadInCount > 0)
-                parts.Add($"AUTO {config.AutoLeadInCount}");
+            if (config.AutoLeadInMs > 0)
+                parts.Add($"AUTO {config.AutoLeadInMs / 1000.0:0.#}s");
+            else if (config.LegacyAutoLeadInCount > 0)
+                parts.Add($"AUTO {config.LegacyAutoLeadInCount}");
 
             if (!isReplay && config.LoopSection)
                 parts.Add(config.LoopCount > 0 ? $"LOOP #{config.LoopCount + 1}" : "LOOP");

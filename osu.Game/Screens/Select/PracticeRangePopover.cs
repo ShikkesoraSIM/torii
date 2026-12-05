@@ -37,7 +37,7 @@ namespace osu.Game.Screens.Select
         private OsuSpriteText speedText = null!;
         private PracticePillToggle isolateToggle = null!;
         private PracticePillToggle loopToggle = null!;
-        private PracticePillToggle auto4Toggle = null!;
+        private PracticePillToggle autoWarmupToggle = null!;
         private PracticePillToggle noFailToggle = null!;
         private PracticeMiniButton startButton = null!;
 
@@ -211,12 +211,13 @@ namespace osu.Game.Screens.Select
                                             refreshUi();
                                         },
                                     },
-                                    auto4Toggle = new PracticePillToggle("Auto 4", PracticePalette.AccentLoop, config.AutoLeadInCount > 0)
+                                    autoWarmupToggle = new PracticePillToggle("Auto 3s", PracticePalette.AccentLoop, config.AutoLeadInMs > 0)
                                     {
-                                        TooltipText = "Auto-hit the first 4 notes with a 3-2-1 countdown before manual play",
+                                        TooltipText = "Auto-play the first 3 seconds (dimmed) with a 3-2-1 countdown before manual play",
                                         Toggled = v =>
                                         {
-                                            config.AutoLeadInCount = v ? 4 : 0;
+                                            config.AutoLeadInMs = v ? PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS : 0;
+                                            config.LegacyAutoLeadInCount = 0;
                                             refreshUi();
                                         },
                                     },
@@ -459,10 +460,10 @@ namespace osu.Game.Screens.Select
 
             isolateToggle.Active = config.IsolateSection;
             loopToggle.Active = config.LoopSection;
-            auto4Toggle.Active = config.AutoLeadInCount > 0;
+            autoWarmupToggle.Active = config.AutoLeadInMs > 0;
             noFailToggle.Active = config.NoFail;
 
-            playfieldPreview.UpdatePreview(beatmap, config.StartTime, config.EndTime, config.IsolateSection, config.AutoLeadInCount);
+            playfieldPreview.UpdatePreview(beatmap, config.StartTime, config.EndTime, config.IsolateSection, config.AutoLeadInMs);
 
             int count = PracticeSectionFilter.CountObjectsInRange(beatmap, config.StartTime, config.EndTime, config.IsolateSection);
             double spanSec = Math.Max(0, (config.EndTime - config.StartTime) / 1000.0);
