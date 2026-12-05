@@ -14,6 +14,7 @@ using osu.Framework.Screens;
 using osu.Framework.Threading;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Timing;
+using osu.Game.Configuration;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
@@ -31,10 +32,10 @@ namespace osu.Game.Screens.Play.Practice
     internal static class PracticeWarmupHelper
     {
         /// <summary>
-        /// Dimmed translucent tint applied to Auto 3s warmup notes while manual playable notes stay full brightness (Color4.White).
+        /// Builds the dimmed translucent tint applied to Auto warmup notes while manual playable notes stay full brightness (Color4.White).
         /// Uses <see cref="Drawable.Colour"/> (which multiplies RGBA independently of FadeIn/FadeOut Alpha transforms).
         /// </summary>
-        public static readonly Color4 WarmupDimColour = new Color4(0.55f, 0.58f, 0.68f, 0.42f);
+        public static Color4 GetWarmupDimColour(float opacity) => new Color4(0.56f, 0.60f, 0.72f, Math.Clamp(opacity, 0.15f, 0.90f));
 
         public static HashSet<HitObject> CollectWarmupObjects(
             IBeatmap beatmap,
@@ -106,13 +107,16 @@ namespace osu.Game.Screens.Play.Practice
             HashSet<HitObject> warmupObjects,
             HashSet<DrawableHitObject> dimmedDrawables,
             double currentTime,
-            bool applyAutoHits)
+            bool applyAutoHits,
+            float warmupOpacity = PracticeSectionConfig.DEFAULT_WARMUP_NOTE_OPACITY)
         {
             if (warmupObjects.Count == 0 && dimmedDrawables.Count == 0)
                 return;
 
+            Color4 dimColour = GetWarmupDimColour(warmupOpacity);
+
             foreach (var dho in aliveObjects)
-                processDrawable(dho, warmupObjects, dimmedDrawables, currentTime, applyAutoHits);
+                processDrawable(dho, warmupObjects, dimmedDrawables, currentTime, applyAutoHits, dimColour);
         }
 
         private static void processDrawable(
@@ -120,14 +124,15 @@ namespace osu.Game.Screens.Play.Practice
             HashSet<HitObject> warmupObjects,
             HashSet<DrawableHitObject> dimmedDrawables,
             double currentTime,
-            bool applyAutoHits)
+            bool applyAutoHits,
+            Color4 dimColour)
         {
             bool isWarmup = warmupObjects.Contains(dho.HitObject);
 
             if (isWarmup)
             {
                 // Dim warmup notes visually so the player immediately sees which notes are auto-played vs manual.
-                dho.Colour = WarmupDimColour;
+                dho.Colour = dimColour;
                 dimmedDrawables.Add(dho);
             }
             else if (dimmedDrawables.Remove(dho))
@@ -137,7 +142,7 @@ namespace osu.Game.Screens.Play.Practice
             }
 
             foreach (var nested in dho.NestedHitObjects)
-                processDrawable(nested, warmupObjects, dimmedDrawables, currentTime, applyAutoHits);
+                processDrawable(nested, warmupObjects, dimmedDrawables, currentTime, applyAutoHits, dimColour);
 
             if (isWarmup && applyAutoHits && !dho.Judged && currentTime >= dho.HitObject.GetEndTime() - 1.0)
                 dho.ForceMaxResult();
@@ -158,6 +163,9 @@ namespace osu.Game.Screens.Play.Practice
         [Cached(typeof(IGameplayLeaderboardProvider))]
         private readonly EmptyGameplayLeaderboardProvider leaderboardProvider = new EmptyGameplayLeaderboardProvider();
 
+        [Resolved(CanBeNull = true)]
+        private OsuConfigManager? osuConfig { get; set; }
+
         public PracticeSectionConfig Config { get; }
 
         private PracticeSliceSummary sliceSummary;
@@ -169,6 +177,8 @@ namespace osu.Game.Screens.Play.Practice
         private readonly HashSet<DrawableHitObject> dimmedWarmupDrawables = new HashSet<DrawableHitObject>();
         private double manualPlayStartTime;
         private int actualAutoLeadInCount;
+        private Bindable<double>? warmupNoteOpacity;
+        private Bindable<bool>? showCountdownOverlay;
 
         private PracticeHudBadge? hudBadge;
         private PracticeCountdownOverlay? countdownOverlay;
@@ -300,6 +310,9 @@ namespace osu.Game.Screens.Play.Practice
             if (!LoadedBeatmapSuccessfully)
                 return;
 
+            warmupNoteOpacity = osuConfig?.GetBindable<double>(OsuSetting.ToriiPracticeWarmupNoteOpacity);
+            showCountdownOverlay = osuConfig?.GetBindable<bool>(OsuSetting.ToriiPracticeShowCountdown);
+
             autoLeadInObjects = PracticeWarmupHelper.CollectWarmupObjects(
                 GameplayState.Beatmap,
                 Config.AutoLeadInMs,
@@ -316,9 +329,18 @@ namespace osu.Game.Screens.Play.Practice
                 Depth = -100,
             });
 
-            // 3 -> 2 -> 1 -> GO! countdown overlay leading into manual control.
+            // 3 -> 2 -> 1 -> GO! countdown overlay + handoff bar leading into manual control.
+            double warmupStart = GameplayState.Beatmap.HitObjects.Count > 0
+                ? GameplayState.Beatmap.HitObjects[0].StartTime
+                : sliceSummary.FirstObjectTime;
             double beatLength = GameplayState.Beatmap.ControlPointInfo.TimingPointAt(manualPlayStartTime).BeatLength;
-            HUDOverlay.Add(countdownOverlay = new PracticeCountdownOverlay(manualPlayStartTime, beatLength, Config.AutoLeadInMs, actualAutoLeadInCount)
+            HUDOverlay.Add(countdownOverlay = new PracticeCountdownOverlay(
+                warmupStart,
+                manualPlayStartTime,
+                beatLength,
+                Config.AutoLeadInMs,
+                actualAutoLeadInCount,
+                showOverlay: showCountdownOverlay?.Value ?? true)
             {
                 Depth = -95,
             });
@@ -371,16 +393,18 @@ namespace osu.Game.Screens.Play.Practice
             // Update 3-2-1-GO countdown overlay.
             countdownOverlay?.UpdateCountdown(currentTime);
 
-            // Apply dimmed visuals to Auto 3s warmup notes (and restore full brightness on pooled manual notes),
+            // Apply dimmed visuals to Auto warmup notes (and restore full brightness on pooled manual notes),
             // auto-hitting warmup notes cleanly on beat while gameplay is running.
             if (autoLeadInObjects.Count > 0 || dimmedWarmupDrawables.Count > 0)
             {
+                float opacity = (float)(warmupNoteOpacity?.Value ?? PracticeSectionConfig.DEFAULT_WARMUP_NOTE_OPACITY);
                 PracticeWarmupHelper.ApplyWarmupVisualsAndAutoHits(
                     DrawableRuleset.Playfield.HitObjectContainer.AliveObjects,
                     autoLeadInObjects,
                     dimmedWarmupDrawables,
                     currentTime,
-                    applyAutoHits: GameplayClockContainer.IsRunning && currentTime <= manualPlayStartTime + 350.0);
+                    applyAutoHits: GameplayClockContainer.IsRunning && currentTime <= manualPlayStartTime + 350.0,
+                    warmupOpacity: opacity);
             }
 
             // Dim HUD pill gently during active play so it stays out of the way.

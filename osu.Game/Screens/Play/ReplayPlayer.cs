@@ -54,6 +54,7 @@ namespace osu.Game.Screens.Play
         private readonly HashSet<DrawableHitObject> practiceDimmedWarmupDrawables = new HashSet<DrawableHitObject>();
         private double practiceManualStartTime;
         private PracticeCountdownOverlay? practiceCountdownOverlay;
+        private Bindable<double>? practiceWarmupOpacity;
 
         [Cached(typeof(IGameplayLeaderboardProvider))]
         private readonly SoloGameplayLeaderboardProvider leaderboardProvider = new SoloGameplayLeaderboardProvider();
@@ -194,6 +195,9 @@ namespace osu.Game.Screens.Play
 
             if (practiceReplayConfig != null)
             {
+                practiceWarmupOpacity = config.GetBindable<double>(OsuSetting.ToriiPracticeWarmupNoteOpacity);
+                bool showCountdown = config.Get<bool>(OsuSetting.ToriiPracticeShowCountdown);
+
                 practiceWarmupObjects = PracticeWarmupHelper.CollectWarmupObjects(
                     GameplayState.Beatmap,
                     practiceReplayConfig.AutoLeadInMs,
@@ -209,12 +213,17 @@ namespace osu.Game.Screens.Play
                     Depth = -100,
                 });
 
+                double warmupStart = GameplayState.Beatmap.HitObjects.Count > 0
+                    ? GameplayState.Beatmap.HitObjects[0].StartTime
+                    : practiceReplaySlice.FirstObjectTime;
                 double beatLength = GameplayState.Beatmap.ControlPointInfo.TimingPointAt(practiceManualStartTime).BeatLength;
                 HUDOverlay.Add(practiceCountdownOverlay = new PracticeCountdownOverlay(
+                    warmupStart,
                     practiceManualStartTime,
                     beatLength,
                     practiceReplayConfig.AutoLeadInMs,
-                    actualAutoCount)
+                    actualAutoCount,
+                    showOverlay: showCountdown)
                 {
                     Depth = -95,
                 });
@@ -334,12 +343,14 @@ namespace osu.Game.Screens.Play
 
             if (practiceWarmupObjects.Count > 0 || practiceDimmedWarmupDrawables.Count > 0)
             {
+                float opacity = (float)(practiceWarmupOpacity?.Value ?? PracticeSectionConfig.DEFAULT_WARMUP_NOTE_OPACITY);
                 PracticeWarmupHelper.ApplyWarmupVisualsAndAutoHits(
                     DrawableRuleset.Playfield.HitObjectContainer.AliveObjects,
                     practiceWarmupObjects,
                     practiceDimmedWarmupDrawables,
                     currentTime,
-                    applyAutoHits: GameplayClockContainer.IsRunning && currentTime <= practiceManualStartTime + 350.0);
+                    applyAutoHits: GameplayClockContainer.IsRunning && currentTime <= practiceManualStartTime + 350.0,
+                    warmupOpacity: opacity);
             }
         }
 

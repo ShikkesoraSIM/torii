@@ -33,6 +33,7 @@ namespace osu.Game.Overlays.Settings.Sections
             Add(new ToriiMenusSettings());
             Add(new ToriiGraphicsSettings());
             Add(new ToriiGameplaySettings());
+            Add(new ToriiPracticeSettings());
             // key debounce anti-chatter. mismo binding que la copia en Settings -> Input (tocar una
             // actualiza la otra en vivo), espejada aca al lado de los tweaks de gameplay.
             Add(new Input.KeyDebounceSettings());

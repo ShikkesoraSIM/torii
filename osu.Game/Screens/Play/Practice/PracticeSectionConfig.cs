@@ -6,6 +6,7 @@ using System.Collections;
 using System.Collections.Generic;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Timing;
+using osu.Game.Configuration;
 using osu.Game.Rulesets.Objects;
 
 namespace osu.Game.Screens.Play.Practice
@@ -21,7 +22,8 @@ namespace osu.Game.Screens.Play.Practice
         public const double MAX_RATE = 2.00;
         public const double RATE_STEP = 0.05;
         public const double DEFAULT_LEAD_IN_MS = 1500.0;
-        public const double DEFAULT_AUTO_WARMUP_MS = 3000.0;
+        public const double DEFAULT_AUTO_WARMUP_MS = 1500.0;
+        public const float DEFAULT_WARMUP_NOTE_OPACITY = 0.40f;
 
         /// <summary>
         /// Earliest hit object time of the full beatmap (ms).
@@ -127,7 +129,13 @@ namespace osu.Game.Screens.Play.Practice
             LoopCount = LoopCount,
         };
 
-        public static PracticeSectionConfig CreateFromBeatmap(IBeatmap? beatmap, double? startTime = null, double? endTime = null, bool isolate = false, bool loop = false)
+        public static PracticeSectionConfig CreateFromBeatmap(
+            IBeatmap? beatmap,
+            double? startTime = null,
+            double? endTime = null,
+            bool isolate = false,
+            bool loop = false,
+            OsuConfigManager? osuConfig = null)
         {
             double bmStart = 0;
             double bmEnd = 60000;
@@ -151,6 +159,11 @@ namespace osu.Game.Screens.Play.Practice
                     bmEnd = bmStart;
             }
 
+            bool defaultAuto = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultAutoWarmup) ?? false;
+            double autoSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeAutoWarmupSeconds) ?? (DEFAULT_AUTO_WARMUP_MS / 1000.0);
+            double leadInSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeLeadInSeconds) ?? (DEFAULT_LEAD_IN_MS / 1000.0);
+            bool defaultNoFail = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultNoFail) ?? true;
+
             var config = new PracticeSectionConfig
             {
                 BeatmapStartTime = bmStart,
@@ -159,8 +172,10 @@ namespace osu.Game.Screens.Play.Practice
                 EndTime = endTime ?? bmEnd,
                 IsolateSection = isolate,
                 LoopSection = loop,
-                NoFail = true,
+                NoFail = defaultNoFail,
                 PlaybackRate = 1.0,
+                LeadInMs = leadInSec * 1000.0,
+                AutoLeadInMs = defaultAuto ? autoSec * 1000.0 : 0.0,
             };
             config.ClampToBounds();
             return config;
@@ -179,6 +194,12 @@ namespace osu.Game.Screens.Play.Practice
                 return $"{totalMinutes:00}:{ts.Seconds:00}.{ts.Milliseconds / 100}";
 
             return $"{totalMinutes:00}:{ts.Seconds:00}";
+        }
+
+        public static string FormatWarmupSeconds(double ms)
+        {
+            double sec = Math.Max(0, ms) / 1000.0;
+            return $"{sec:0.#}s";
         }
     }
 

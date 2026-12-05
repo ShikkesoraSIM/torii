@@ -411,6 +411,13 @@ namespace osu.Game.Configuration
             // Torii: Open Folders storage (readable Skins/ and Songs/ folders for new imports on desktop).
             SetDefault(OsuSetting.ToriiOpenFoldersSkins, RuntimeInfo.IsDesktop);
             SetDefault(OsuSetting.ToriiOpenFoldersSongs, RuntimeInfo.IsDesktop);
+            // Torii: Practice Mode defaults (auto-warmup duration, dimmed warmup note opacity, countdown, lead-in).
+            SetDefault(OsuSetting.ToriiPracticeAutoWarmupSeconds, 1.5, 0.5, 5.0, 0.5);
+            SetDefault(OsuSetting.ToriiPracticeDefaultAutoWarmup, false);
+            SetDefault(OsuSetting.ToriiPracticeWarmupNoteOpacity, 0.40, 0.15, 0.85, 0.05);
+            SetDefault(OsuSetting.ToriiPracticeShowCountdown, true);
+            SetDefault(OsuSetting.ToriiPracticeLeadInSeconds, 1.5, 0.5, 3.0, 0.25);
+            SetDefault(OsuSetting.ToriiPracticeDefaultNoFail, true);
             // Torii VR: off on the Quest. The headset's video recorder doesn't capture the bridge's AAudio stream (recordings come
             // out silent), while BASS' own output is captured; all audio goes through the headset's low-latency mixer anyway.
             SetDefault(OsuSetting.EnableOboeAudio, !VRRuntime.IsVR);
@@ -842,6 +849,12 @@ namespace osu.Game.Configuration
         ToriiSkipBreaksBriefingSeen,
         ToriiOpenFoldersSkins,
         ToriiOpenFoldersSongs,
+        ToriiPracticeAutoWarmupSeconds,
+        ToriiPracticeDefaultAutoWarmup,
+        ToriiPracticeWarmupNoteOpacity,
+        ToriiPracticeShowCountdown,
+        ToriiPracticeLeadInSeconds,
+        ToriiPracticeDefaultNoFail,
         EnableOboeAudio,
         VRStoryboardOverlayInFront,
         VREnvironment,

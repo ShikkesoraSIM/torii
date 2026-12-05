@@ -208,7 +208,11 @@ namespace osu.Game.Screens.Select
             if (playerLoader != null || Beatmap.Value is DummyWorkingBeatmap)
                 return;
 
-            var config = PracticeSectionConfig.CreateFromBeatmap(Beatmap.Value.Beatmap, isolate: false, loop: false);
+            var config = PracticeSectionConfig.CreateFromBeatmap(
+                Beatmap.Value.Beatmap,
+                isolate: false,
+                loop: false,
+                osuConfig: Dependencies.Get<osu.Game.Configuration.OsuConfigManager>());
             sampleConfirmSelection?.Play();
             ((ISongSelect)this).StartPractice(config);
         }
