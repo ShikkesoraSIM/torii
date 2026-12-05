@@ -203,8 +203,8 @@ namespace osu.Game.Screens.Play.Practice
             }
 
             footerHint.Text = autoLeadInMs > 0
-                ? $"Note #{firstIdx + 1} (Auto {autoLeadInMs / 1000.0:0.#}s) · Click to snap"
-                : $"Note #{firstIdx + 1} · Click circle to snap";
+                ? $"#{firstIdx + 1} · Auto {PracticeSectionConfig.FormatWarmupSeconds(autoLeadInMs)} · Click to snap"
+                : $"#{firstIdx + 1} · {PracticeSectionConfig.FormatTime(firstStartTime, showTenths: true)} · Click to snap";
 
             float w = canvas.DrawWidth;
             float hCanvas = canvas.DrawHeight;
@@ -264,15 +264,46 @@ namespace osu.Game.Screens.Play.Practice
                     canvas.Add(borderPath);
                     canvas.Add(fillPath);
 
-                    // Clean subtle tail cap dot at the end of the slider
-                    canvas.Add(new Circle
+                    // Clean tail cap dot (and subtle repeat indicator for reverse sliders)
+                    int repeats = item.Obj is IHasRepeats hasRepeats ? hasRepeats.RepeatCount : 0;
+                    if (repeats > 0)
                     {
-                        Anchor = Anchor.TopLeft,
-                        Origin = Anchor.Centre,
-                        Position = pts[samples],
-                        Size = new Vector2(4.2f),
-                        Colour = sliderColour.Opacity(sAlpha * 0.72f),
-                    });
+                        canvas.Add(new Container
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.Centre,
+                            Position = pts[samples],
+                            AutoSizeAxes = Axes.Both,
+                            Masking = true,
+                            CornerRadius = 3f,
+                            Children = new Drawable[]
+                            {
+                                new Box
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Colour = new Color4(12, 16, 24, 230),
+                                },
+                                new OsuSpriteText
+                                {
+                                    Text = $"x{repeats + 1}",
+                                    Font = OsuFont.Default.With(size: 7.5f, weight: FontWeight.Bold),
+                                    Colour = sliderColour.Opacity(Math.Min(1f, sAlpha + 0.15f)),
+                                    Margin = new MarginPadding { Horizontal = 2.5f, Vertical = 0.5f },
+                                },
+                            },
+                        });
+                    }
+                    else
+                    {
+                        canvas.Add(new Circle
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.Centre,
+                            Position = pts[samples],
+                            Size = new Vector2(4.2f),
+                            Colour = sliderColour.Opacity(sAlpha * 0.72f),
+                        });
+                    }
                 }
             }
 
@@ -380,12 +411,20 @@ namespace osu.Game.Screens.Play.Practice
                 Alpha = baseAlpha;
                 Children = new Drawable[]
                 {
+                    // Subtle dark shadow behind each note marker so overlapping streams/stacks stay readable
+                    new Circle
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                        Size = new Vector2(Size.X + 3f),
+                        Colour = Color4.Black.Opacity(0.55f),
+                    },
                     outerRing = new Circle
                     {
                         Anchor = Anchor.Centre,
                         Origin = Anchor.Centre,
-                        Size = new Vector2(Size.X + (isPrimary ? 5f : 3f)),
-                        Colour = colour.Opacity(isPrimary ? 0.34f : 0f),
+                        Size = new Vector2(Size.X + (isPrimary ? 5.5f : 3.5f)),
+                        Colour = colour.Opacity(isPrimary ? 0.36f : 0f),
                     },
                     new CircularContainer
                     {

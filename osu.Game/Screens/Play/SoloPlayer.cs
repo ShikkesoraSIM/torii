@@ -62,7 +62,8 @@ namespace osu.Game.Screens.Play
                 Beatmap.Value.Beatmap,
                 startTime: Math.Max(0, currentTime - 2000.0),
                 isolate: false,
-                loop: false);
+                loop: false,
+                osuConfig: Dependencies.Get<osu.Game.Configuration.OsuConfigManager>());
 
             ValidForResume = false;
             GameplayState.HasQuit = true;

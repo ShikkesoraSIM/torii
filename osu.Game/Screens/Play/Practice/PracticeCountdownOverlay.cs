@@ -15,32 +15,44 @@ using osuTK.Graphics;
 namespace osu.Game.Screens.Play.Practice
 {
     /// <summary>
-    /// Crisp, non-intrusive 3 -> 2 -> 1 -> GO! countdown overlay displayed during Practice lead-in / Auto-4 warmup
-    /// so the player enters manual control on rhythm without being ambushed.
+    /// Crisp, non-intrusive 3 -> 2 -> 1 -> GO! countdown overlay with a smooth draining handoff bar
+    /// displayed during Practice lead-in / Auto warmup so the player enters manual control on rhythm.
     /// </summary>
     public partial class PracticeCountdownOverlay : CompositeDrawable
     {
+        private readonly double warmupStartTime;
         private readonly double manualStartTime;
         private readonly double stepMs;
         private readonly double autoLeadInMs;
         private readonly int autoNoteCount;
+        private readonly bool showOverlay;
 
         private OsuSpriteText numberText = null!;
         private Container subtitlePill = null!;
         private OsuSpriteText subtitleText = null!;
+        private Box handoffProgressFill = null!;
 
         private int lastStage = -1;
 
-        public PracticeCountdownOverlay(double manualStartTime, double beatLengthMs, double autoLeadInMs, int autoNoteCount)
+        public PracticeCountdownOverlay(
+            double warmupStartTime,
+            double manualStartTime,
+            double beatLengthMs,
+            double autoLeadInMs,
+            int autoNoteCount,
+            bool showOverlay = true)
         {
+            this.warmupStartTime = warmupStartTime;
             this.manualStartTime = manualStartTime;
             this.autoLeadInMs = autoLeadInMs;
             this.autoNoteCount = autoNoteCount;
+            this.showOverlay = showOverlay;
 
-            if (autoLeadInMs >= 1500.0 && autoNoteCount > 0)
+            if (autoLeadInMs >= 500.0 && autoNoteCount > 0)
             {
-                // Time-based Auto 3s warmup: crisp 1-second steps counting 3 -> 2 -> 1 -> GO! directly into manual play.
-                stepMs = Math.Clamp(autoLeadInMs / 3.0, 500.0, 1200.0);
+                // Time-based Auto warmup (e.g. 1.5s -> 500ms per step): crisp 3 -> 2 -> 1 -> GO! into manual play.
+                double effectiveWindow = Math.Max(autoLeadInMs, manualStartTime - warmupStartTime);
+                stepMs = Math.Clamp(effectiveWindow / 3.0, 240.0, 1000.0);
             }
             else
             {
@@ -60,6 +72,8 @@ namespace osu.Game.Screens.Play.Practice
         [BackgroundDependencyLoader]
         private void load()
         {
+            bool hasAutoBar = autoNoteCount > 0 && manualStartTime > warmupStartTime;
+
             InternalChild = new FillFlowContainer
             {
                 AutoSizeAxes = Axes.Both,
@@ -85,24 +99,36 @@ namespace osu.Game.Screens.Play.Practice
                         AutoSizeAxes = Axes.Both,
                         Masking = true,
                         CornerRadius = 8f,
+                        BorderThickness = 1f,
+                        BorderColour = (autoNoteCount > 0 ? PracticePalette.AccentLoop : PracticePalette.AccentStart).Opacity(0.45f),
                         Alpha = 0f,
                         Children = new Drawable[]
                         {
                             new Box
                             {
                                 RelativeSizeAxes = Axes.Both,
-                                Colour = new Color4(10, 14, 22, 200),
+                                Colour = new Color4(10, 14, 22, 215),
                             },
                             subtitleText = new OsuSpriteText
                             {
                                 Anchor = Anchor.Centre,
                                 Origin = Anchor.Centre,
                                 Text = autoNoteCount > 0
-                                    ? (autoLeadInMs > 0 ? $"AUTO {autoLeadInMs / 1000.0:0.#}s" : $"AUTO WARMUP ({autoNoteCount})")
+                                    ? (autoLeadInMs > 0 ? $"AUTO {PracticeSectionConfig.FormatWarmupSeconds(autoLeadInMs)}" : $"AUTO WARMUP ({autoNoteCount})")
                                     : "GET READY",
                                 Font = OsuFont.Default.With(size: 11f, weight: FontWeight.Bold),
                                 Colour = autoNoteCount > 0 ? PracticePalette.AccentLoop : PracticePalette.AccentStart,
-                                Margin = new MarginPadding { Horizontal = 10f, Vertical = 3f },
+                                Margin = new MarginPadding { Horizontal = 11f, Top = 3f, Bottom = hasAutoBar ? 6f : 3f },
+                            },
+                            handoffProgressFill = new Box
+                            {
+                                Anchor = Anchor.BottomLeft,
+                                Origin = Anchor.BottomLeft,
+                                RelativeSizeAxes = Axes.X,
+                                Height = 2.5f,
+                                Width = hasAutoBar ? 1f : 0f,
+                                Colour = PracticePalette.AccentLoop,
+                                Alpha = hasAutoBar ? 0.92f : 0f,
                             },
                         },
                     },
@@ -112,10 +138,16 @@ namespace osu.Game.Screens.Play.Practice
 
         public void UpdateCountdown(double gameplayTime)
         {
-            if (!IsLoaded)
+            if (!IsLoaded || !showOverlay)
                 return;
 
             double remaining = manualStartTime - gameplayTime;
+
+            if (autoNoteCount > 0 && manualStartTime > warmupStartTime)
+            {
+                double totalWarmup = Math.Max(1.0, manualStartTime - warmupStartTime);
+                handoffProgressFill.Width = (float)Math.Clamp(remaining / totalWarmup, 0.0, 1.0);
+            }
 
             int stage;
             if (remaining > stepMs * 3.0)

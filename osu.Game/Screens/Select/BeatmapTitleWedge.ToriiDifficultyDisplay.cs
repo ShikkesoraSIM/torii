@@ -583,6 +583,9 @@ namespace osu.Game.Screens.Select
                 [Resolved(CanBeNull = true)]
                 private ISongSelect? songSelect { get; set; }
 
+                [Resolved(CanBeNull = true)]
+                private OsuConfigManager? osuConfig { get; set; }
+
                 private readonly LayoutValue pathLayout = new LayoutValue(Invalidation.DrawSize);
                 private readonly Box[] areaBars = new Box[bucket_count];
                 private SmoothPath curvePath = null!;
@@ -611,6 +614,8 @@ namespace osu.Game.Screens.Select
                 private Color4 graphColour = Color4.White;
 
                 private PracticeSectionConfig? practiceConfig;
+                private double lastRenderedPracticeStart = double.NaN;
+                private double lastRenderedPracticeEnd = double.NaN;
                 private bool hasSelection;
                 private DragMode dragMode = DragMode.None;
                 private double sweepAnchorTime;
@@ -945,6 +950,14 @@ namespace osu.Game.Screens.Select
                     }
 
                     updatePlayhead();
+
+                    // Reflect any Start/End fine-tuning performed inside Practice Pause Menu immediately upon returning.
+                    if (hasSelection && practiceConfig != null
+                        && (Math.Abs(practiceConfig.StartTime - lastRenderedPracticeStart) > 0.5
+                            || Math.Abs(practiceConfig.EndTime - lastRenderedPracticeEnd) > 0.5))
+                    {
+                        updateSelectionVisuals();
+                    }
                 }
 
                 private void rebuildCurvePath()
@@ -1039,6 +1052,11 @@ namespace osu.Game.Screens.Select
                 {
                     if (practiceConfig == null)
                     {
+                        bool defaultAuto = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultAutoWarmup) ?? false;
+                        double autoSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeAutoWarmupSeconds) ?? (PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS / 1000.0);
+                        double leadInSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeLeadInSeconds) ?? (PracticeSectionConfig.DEFAULT_LEAD_IN_MS / 1000.0);
+                        bool defaultNoFail = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultNoFail) ?? true;
+
                         practiceConfig = new PracticeSectionConfig
                         {
                             BeatmapStartTime = startTime,
@@ -1047,8 +1065,10 @@ namespace osu.Game.Screens.Select
                             EndTime = endTime,
                             IsolateSection = true,
                             LoopSection = false,
-                            NoFail = true,
+                            NoFail = defaultNoFail,
                             PlaybackRate = 1.0,
+                            LeadInMs = leadInSec * 1000.0,
+                            AutoLeadInMs = defaultAuto ? autoSec * 1000.0 : 0.0,
                         };
                     }
                     else
@@ -1078,6 +1098,8 @@ namespace osu.Game.Screens.Select
 
                     float sFrac = timeToFrac(practiceConfig.StartTime);
                     float eFrac = timeToFrac(practiceConfig.EndTime);
+                    lastRenderedPracticeStart = practiceConfig.StartTime;
+                    lastRenderedPracticeEnd = practiceConfig.EndTime;
 
                     leftCurtain.Width = sFrac;
                     rightCurtain.Width = Math.Max(0f, 1f - eFrac);
@@ -1157,6 +1179,11 @@ namespace osu.Game.Screens.Select
                             ? PracticePalette.AccentStart.Opacity(0.26f)
                             : PracticePalette.AccentStart.Opacity(0.18f),
                         120, Easing.OutQuint);
+
+                    reopenPill.ScaleTo(zone == HoverZone.InsideSelection ? 1.08f : 1.0f, 140, Easing.OutQuint);
+                    reopenPill.BorderColour = zone == HoverZone.InsideSelection
+                        ? Color4.White.Opacity(0.85f)
+                        : PracticePalette.AccentStart.Opacity(0.55f);
                 }
 
                 private void updateHoverHint(float localX)

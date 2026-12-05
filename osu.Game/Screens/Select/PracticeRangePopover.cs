@@ -7,7 +7,9 @@ using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Input.Events;
 using osu.Game.Beatmaps;
+using osu.Game.Configuration;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
@@ -15,6 +17,7 @@ using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Screens.Play.Practice;
 using osuTK;
 using osuTK.Graphics;
+using osuTK.Input;
 
 namespace osu.Game.Screens.Select
 {
@@ -29,6 +32,11 @@ namespace osu.Game.Screens.Select
         private readonly Action<PracticeSectionConfig> onStartPractice;
         private readonly Action onRangeAdjusted;
         private readonly Action onClearSelection;
+
+        [Resolved(CanBeNull = true)]
+        private OsuConfigManager? osuConfig { get; set; }
+
+        private double configuredAutoWarmupMs = PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS;
 
         private PracticePlayfieldPreview playfieldPreview = null!;
         private OsuSpriteText summaryText = null!;
@@ -59,6 +67,15 @@ namespace osu.Game.Screens.Select
         [BackgroundDependencyLoader]
         private void load()
         {
+            if (osuConfig != null)
+            {
+                double sec = osuConfig.Get<double>(OsuSetting.ToriiPracticeAutoWarmupSeconds);
+                if (double.IsFinite(sec) && sec > 0)
+                    configuredAutoWarmupMs = sec * 1000.0;
+            }
+
+            string autoLabel = $"Auto {PracticeSectionConfig.FormatWarmupSeconds(config.AutoLeadInMs > 0 ? config.AutoLeadInMs : configuredAutoWarmupMs)}";
+
             Background.Colour = PracticePalette.Surface;
             Body.CornerRadius = 11f;
             Body.BorderThickness = 1f;
@@ -211,12 +228,12 @@ namespace osu.Game.Screens.Select
                                             refreshUi();
                                         },
                                     },
-                                    autoWarmupToggle = new PracticePillToggle("Auto 3s", PracticePalette.AccentLoop, config.AutoLeadInMs > 0)
+                                    autoWarmupToggle = new PracticePillToggle(autoLabel, PracticePalette.AccentLoop, config.AutoLeadInMs > 0)
                                     {
-                                        TooltipText = "Auto-play the first 3 seconds (dimmed) with a 3-2-1 countdown before manual play",
+                                        TooltipText = "Auto-play the leading warmup (dimmed) with a 3-2-1 countdown. Duration configurable in Settings -> Torii -> Practice.",
                                         Toggled = v =>
                                         {
-                                            config.AutoLeadInMs = v ? PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS : 0;
+                                            config.AutoLeadInMs = v ? configuredAutoWarmupMs : 0;
                                             config.LegacyAutoLeadInCount = 0;
                                             refreshUi();
                                         },
@@ -246,13 +263,7 @@ namespace osu.Game.Screens.Select
                                         Anchor = Anchor.CentreRight,
                                         Origin = Anchor.CentreRight,
                                         Highlighted = true,
-                                        Action = () =>
-                                        {
-                                            var launchConfig = config.Clone();
-                                            launchConfig.LoopCount = 0;
-                                            Hide();
-                                            onStartPractice(launchConfig);
-                                        },
+                                        Action = launchPractice,
                                     },
                                 },
                             },
@@ -266,6 +277,25 @@ namespace osu.Game.Screens.Select
         {
             base.LoadComplete();
             refreshUi();
+        }
+
+        private void launchPractice()
+        {
+            config.LoopCount = 0;
+            Hide();
+            // Pass the shared config instance so fine-tuning made in the Pause Menu persists back onto Song Select's graph.
+            onStartPractice(config);
+        }
+
+        protected override bool OnKeyDown(KeyDownEvent e)
+        {
+            if (!e.Repeat && (e.Key == Key.Enter || e.Key == Key.KeypadEnter))
+            {
+                launchPractice();
+                return true;
+            }
+
+            return base.OnKeyDown(e);
         }
 
         private Drawable buildLeftAlignedTimeRow(bool isStart)
@@ -461,6 +491,7 @@ namespace osu.Game.Screens.Select
             isolateToggle.Active = config.IsolateSection;
             loopToggle.Active = config.LoopSection;
             autoWarmupToggle.Active = config.AutoLeadInMs > 0;
+            autoWarmupToggle.Label = $"Auto {PracticeSectionConfig.FormatWarmupSeconds(config.AutoLeadInMs > 0 ? config.AutoLeadInMs : configuredAutoWarmupMs)}";
             noFailToggle.Active = config.NoFail;
 
             playfieldPreview.UpdatePreview(beatmap, config.StartTime, config.EndTime, config.IsolateSection, config.AutoLeadInMs);

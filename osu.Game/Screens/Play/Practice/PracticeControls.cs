@@ -177,7 +177,7 @@ namespace osu.Game.Screens.Play.Practice
     {
         public LocalisableString TooltipText { get; set; }
 
-        private readonly string label;
+        private string label;
         private readonly Color4 activeAccent;
 
         private Box bg = null!;
@@ -185,6 +185,20 @@ namespace osu.Game.Screens.Play.Practice
         private OsuSpriteText text = null!;
 
         private bool active;
+
+        public string Label
+        {
+            get => label;
+            set
+            {
+                if (label == value)
+                    return;
+
+                label = value;
+                if (IsLoaded)
+                    text.Text = value;
+            }
+        }
 
         public bool Active
         {
@@ -267,8 +281,21 @@ namespace osu.Game.Screens.Play.Practice
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
+            this.ScaleTo(1f, 140, Easing.OutQuint);
             updateVisuals();
             base.OnHoverLost(e);
+        }
+
+        protected override bool OnMouseDown(MouseDownEvent e)
+        {
+            this.ScaleTo(0.95f, 65, Easing.OutQuint);
+            return base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseUpEvent e)
+        {
+            this.ScaleTo(1f, 150, Easing.OutQuint);
+            base.OnMouseUp(e);
         }
 
         private void updateVisuals(bool instant = false)
@@ -372,8 +399,21 @@ namespace osu.Game.Screens.Play.Practice
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
+            this.ScaleTo(1f, 140, Easing.OutQuint);
             updateVisuals();
             base.OnHoverLost(e);
+        }
+
+        protected override bool OnMouseDown(MouseDownEvent e)
+        {
+            this.ScaleTo(0.95f, 65, Easing.OutQuint);
+            return base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseUpEvent e)
+        {
+            this.ScaleTo(1f, 150, Easing.OutQuint);
+            base.OnMouseUp(e);
         }
 
         private void updateVisuals(bool instant = false)
@@ -482,7 +522,7 @@ namespace osu.Game.Screens.Play.Practice
                 parts.Add("ISOLATED");
 
             if (config.AutoLeadInMs > 0)
-                parts.Add($"AUTO {config.AutoLeadInMs / 1000.0:0.#}s");
+                parts.Add($"AUTO {PracticeSectionConfig.FormatWarmupSeconds(config.AutoLeadInMs)}");
             else if (config.LegacyAutoLeadInCount > 0)
                 parts.Add($"AUTO {config.LegacyAutoLeadInCount}");
 

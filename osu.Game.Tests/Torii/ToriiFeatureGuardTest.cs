@@ -43,6 +43,12 @@ namespace osu.Game.Tests.Torii
         {
             Assert.That(typeof(PracticePlayer), Is.Not.Null);
             Assert.That(typeof(PracticeSectionConfig), Is.Not.Null);
+            Assert.That(typeof(ToriiPracticeSettings), Is.Not.Null);
+
+            using var storage = new osu.Framework.Testing.TemporaryNativeStorage("torii-feature-guard-practice");
+            using var config = new OsuConfigManager(storage);
+            Assert.That(config.Get<double>(OsuSetting.ToriiPracticeAutoWarmupSeconds), Is.EqualTo(1.5).Within(0.001));
+            Assert.That(config.Get<double>(OsuSetting.ToriiPracticeWarmupNoteOpacity), Is.EqualTo(0.40).Within(0.001));
         }
     }
 }
