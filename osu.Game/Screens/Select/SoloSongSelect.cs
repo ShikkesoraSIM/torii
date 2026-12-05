@@ -23,6 +23,7 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Footer;
 using osu.Game.Screens.Play;
+using osu.Game.Screens.Play.Practice;
 using osu.Game.Users;
 using osu.Game.Utils;
 using WebCommonStrings = osu.Game.Resources.Localisation.Web.CommonStrings;
@@ -151,6 +152,7 @@ namespace osu.Game.Screens.Select
         public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
         {
             yield return new OsuMenuItem(ButtonSystemStrings.Play.ToSentence(), MenuItemType.Highlighted, () => SelectAndRun(beatmap, OnStart)) { Icon = FontAwesome.Solid.Check };
+            yield return new OsuMenuItem("Practice mode", MenuItemType.Standard, () => SelectAndRun(beatmap, startPracticeFromMenu)) { Icon = FontAwesome.Solid.Redo };
             yield return new OsuMenuItem(ButtonSystemStrings.Edit.ToSentence(), MenuItemType.Standard, () => Edit(beatmap)) { Icon = FontAwesome.Solid.PencilAlt };
 
             yield return new OsuMenuItemSpacer();
@@ -199,6 +201,16 @@ namespace osu.Game.Screens.Select
                 yield return new OsuMenuItem("Delete difficulty", MenuItemType.Destructive,
                     () => dialogOverlay?.Push(new BeatmapDifficultyDeleteDialog(beatmap))) { Icon = FontAwesome.Solid.Trash };
             }
+        }
+
+        private void startPracticeFromMenu()
+        {
+            if (playerLoader != null || Beatmap.Value is DummyWorkingBeatmap)
+                return;
+
+            var config = PracticeSectionConfig.CreateFromBeatmap(Beatmap.Value.Beatmap, isolate: false, loop: false);
+            sampleConfirmSelection?.Play();
+            ((ISongSelect)this).StartPractice(config);
         }
 
         protected override void OnStart()

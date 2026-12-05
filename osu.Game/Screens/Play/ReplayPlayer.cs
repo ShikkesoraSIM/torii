@@ -4,14 +4,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
+using osu.Framework.Audio;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Screens;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Timing;
 using osu.Game.Configuration;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
@@ -20,10 +24,12 @@ using osu.Game.Graphics.UserEffects;
 using osu.Game.Input.Bindings;
 using osu.Game.Online;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play.HUD;
 using osu.Game.Screens.Play.Leaderboards;
 using osu.Game.Screens.Play.PlayerSettings;
+using osu.Game.Screens.Play.Practice;
 using osu.Game.Screens.Ranking;
 using osu.Game.Screens.Ranking.Expanded;
 using osu.Game.Skinning;
@@ -37,6 +43,16 @@ namespace osu.Game.Screens.Play
         public const double BASE_SEEK_AMOUNT = 1000;
 
         private readonly Func<IBeatmap, IReadOnlyList<Mod>, Score> createScore;
+        private readonly Score? initialReplayScore;
+
+        [Resolved(CanBeNull = true)]
+        private ReplayExtrasStore? replayExtrasStore { get; set; }
+
+        private PracticeSectionConfig? practiceReplayConfig;
+        private PracticeSliceSummary practiceReplaySlice;
+        private BindableDouble? practiceTempoAdjustment;
+        private HashSet<HitObject> practiceWarmupObjects = new HashSet<HitObject>();
+        private double practiceManualStartTime;
 
         [Cached(typeof(IGameplayLeaderboardProvider))]
         private readonly SoloGameplayLeaderboardProvider leaderboardProvider = new SoloGameplayLeaderboardProvider();
@@ -77,6 +93,7 @@ namespace osu.Game.Screens.Play
         public ReplayPlayer(Score score, PlayerConfiguration? configuration = null)
             : this((_, _) => score, configuration)
         {
+            initialReplayScore = score;
         }
 
         public ReplayPlayer(Func<IBeatmap, IReadOnlyList<Mod>, Score> createScore, PlayerConfiguration? configuration = null)
@@ -149,7 +166,7 @@ namespace osu.Game.Screens.Play
             ReplayOverlay.Settings.AddAtStart(playbackSettings);
 
             OsuTextFlowContainer message = new OsuTextFlowContainer(cp => cp.Font = OsuFont.Style.Body) { AutoSizeAxes = Axes.Both };
-            message.AddText("Watching ");
+            message.AddText(practiceReplayConfig != null ? "Watching Practice Replay of " : "Watching ");
             message.AddArbitraryDrawable(UserAuraContainer.Wrap(Score.ScoreInfo.User, new OsuSpriteText
             {
                 Text = Score.ScoreInfo.User.Username,
@@ -171,6 +188,23 @@ namespace osu.Game.Screens.Play
                 Origin = Anchor.TopCentre,
             });
 
+            if (practiceReplayConfig != null)
+            {
+                practiceWarmupObjects = PracticeWarmupHelper.CollectWarmupObjects(
+                    GameplayState.Beatmap,
+                    practiceReplayConfig.AutoLeadInCount,
+                    out practiceManualStartTime,
+                    out _);
+
+                HUDOverlay.Add(new PracticeHudBadge(practiceReplayConfig, practiceReplaySlice, isReplay: true)
+                {
+                    Anchor = Anchor.TopCentre,
+                    Origin = Anchor.TopCentre,
+                    Margin = new MarginPadding { Top = 14f },
+                    Depth = -100,
+                });
+            }
+
             RulesetSkinProvidingContainer rulesetSkinProvider;
             AddInternal(rulesetSkinProvider = new RulesetSkinProvidingContainer(GameplayState.Ruleset, GameplayState.Beatmap, Beatmap.Value.Skin)
             {
@@ -189,6 +223,87 @@ namespace osu.Game.Screens.Play
             config.BindWith(OsuSetting.BeatmapSkins, rulesetSkinProvider.BeatmapSkins);
             config.BindWith(OsuSetting.BeatmapColours, rulesetSkinProvider.BeatmapColours);
             config.BindWith(OsuSetting.BeatmapHitsounds, rulesetSkinProvider.BeatmapHitsounds);
+        }
+
+        protected override IReadOnlyList<BreakPeriod> GetGameplayBreaks(IBeatmap playableBeatmap) =>
+            practiceReplayConfig != null ? playableBeatmap.Breaks : base.GetGameplayBreaks(playableBeatmap);
+
+        protected override IBeatmap? LoadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cancellationToken)
+        {
+            var playable = base.LoadPlayableBeatmap(gameplayMods, cancellationToken);
+            if (playable == null)
+                return null;
+
+            string? hash = initialReplayScore?.ScoreInfo.Hash;
+            if (!string.IsNullOrEmpty(hash) && replayExtrasStore != null)
+            {
+                var meta = PracticeReplayMetadata.TryFromBytes(replayExtrasStore.Read(hash, ReplayExtrasType.PracticeSession));
+                if (meta != null)
+                {
+                    practiceReplayConfig = meta.ToSectionConfig();
+                    practiceReplaySlice = PracticeSectionFilter.Apply(playable, practiceReplayConfig);
+                }
+            }
+
+            return playable;
+        }
+
+        private double computePracticeReplayStartTime()
+        {
+            if (practiceReplayConfig == null)
+                return 0;
+
+            double rulesetLeadIn = DrawableRuleset != null
+                ? Math.Max(0, practiceReplaySlice.FirstObjectTime - DrawableRuleset.GameplayStartTime)
+                : practiceReplayConfig.LeadInMs;
+            double leadIn = Math.Max(practiceReplayConfig.LeadInMs, rulesetLeadIn > 2000 ? rulesetLeadIn : practiceReplayConfig.LeadInMs);
+            return practiceReplaySlice.FirstObjectTime - leadIn;
+        }
+
+        protected override GameplayClockContainer CreateGameplayClockContainer(WorkingBeatmap beatmap, double gameplayStartTime)
+        {
+            var clock = base.CreateGameplayClockContainer(beatmap, gameplayStartTime);
+
+            if (practiceReplayConfig != null)
+                clock.Reset(computePracticeReplayStartTime());
+
+            return clock;
+        }
+
+        protected override void StartGameplay()
+        {
+            if (practiceReplayConfig != null)
+            {
+                if (Math.Abs(practiceReplayConfig.PlaybackRate - 1.0) > 0.001)
+                {
+                    practiceTempoAdjustment = new BindableDouble(practiceReplayConfig.PlaybackRate);
+                    GameplayClockContainer.AdjustmentsFromMods.AddAdjustment(AdjustableProperty.Tempo, practiceTempoAdjustment);
+                }
+
+                double targetStart = computePracticeReplayStartTime();
+                SetGameplayStartTime(targetStart);
+                GameplayClockContainer.Start();
+                return;
+            }
+
+            base.StartGameplay();
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+
+            if (!LoadedBeatmapSuccessfully || practiceWarmupObjects.Count == 0 || !GameplayClockContainer.IsRunning)
+                return;
+
+            double currentTime = GameplayClockContainer.CurrentTime;
+            if (currentTime <= practiceManualStartTime + 300.0)
+            {
+                PracticeWarmupHelper.ProcessWarmupAutoHits(
+                    DrawableRuleset.Playfield.HitObjectContainer.AliveObjects,
+                    practiceWarmupObjects,
+                    currentTime);
+            }
         }
 
         protected override void PrepareReplay()
@@ -310,7 +425,23 @@ namespace osu.Game.Screens.Play
         {
             // safety against filters or samples from the indicator playing long after the screen is exited
             failIndicator?.RemoveAndDisposeImmediately();
+            removePracticeTempoAdjustment();
             return base.OnExiting(e);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            removePracticeTempoAdjustment();
+            base.Dispose(isDisposing);
+        }
+
+        private void removePracticeTempoAdjustment()
+        {
+            if (practiceTempoAdjustment != null && GameplayClockContainer != null)
+            {
+                GameplayClockContainer.AdjustmentsFromMods.RemoveAdjustment(AdjustableProperty.Tempo, practiceTempoAdjustment);
+                practiceTempoAdjustment = null;
+            }
         }
 
         private void stopAllAudioEffects()

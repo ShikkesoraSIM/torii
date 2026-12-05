@@ -7,6 +7,7 @@ using osu.Framework.Bindables;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Scoring;
+using osu.Game.Screens.Play.Practice;
 
 namespace osu.Game.Screens.Select
 {
@@ -59,6 +60,16 @@ namespace osu.Game.Screens.Select
         /// harder run can still be measured against an old one.
         /// </param>
         void StartGhostRace(ScoreInfo score, bool useCurrentMods);
+
+        /// <summary>
+        /// Whether Practice Mode can be launched from this song select screen (true in solo, false in multiplayer/playlists).
+        /// </summary>
+        bool CanPractice { get; }
+
+        /// <summary>
+        /// Launches Torii Practice Mode on the current beatmap with the provided section configuration.
+        /// </summary>
+        void StartPractice(PracticeSectionConfig config);
 
         /// <summary>
         /// Add provided string to the current filter text query.

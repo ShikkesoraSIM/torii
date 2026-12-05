@@ -708,6 +708,16 @@ namespace osu.Game.Rulesets.Objects.Drawables
         }
 
         protected void ApplyMaxResult() => ApplyResult((r, _) => r.Type = r.Judgement.MaxResult);
+
+        /// <summary>
+        /// Torii Practice Mode warmup hook: resolves this hit object cleanly with its maximum judgement
+        /// without mutating ruleset logic or bypassing hitsounds/scoring.
+        /// </summary>
+        internal void ForceMaxResult()
+        {
+            if (!Judged)
+                ApplyMaxResult();
+        }
         protected void ApplyMinResult() => ApplyResult((r, _) => r.Type = r.Judgement.MinResult);
 
         protected void ApplyResult(HitResult type) => ApplyResult(static (result, state) => result.Type = state, type);

@@ -23,6 +23,7 @@ using osu.Framework.Screens;
 using osu.Framework.Threading;
 using osu.Game.Audio;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Timing;
 using osu.Game.Configuration;
 using osu.Game.Database;
 using osu.Game.Extensions;
@@ -354,7 +355,7 @@ namespace osu.Game.Screens.Play
             if (Beatmap.Value is DummyWorkingBeatmap)
                 return;
 
-            IBeatmap playableBeatmap = loadPlayableBeatmap(gameplayMods, cancellationToken);
+            IBeatmap playableBeatmap = LoadPlayableBeatmap(gameplayMods, cancellationToken);
 
             if (playableBeatmap == null)
                 return;
@@ -451,7 +452,7 @@ namespace osu.Game.Screens.Play
             // needs to exist in frame stable content, but is used by underlay layers so make sure assigned early.
             breakTracker = new BreakTracker(DrawableRuleset.GameplayStartTime, ScoreProcessor)
             {
-                Breaks = Beatmap.Value.Beatmap.Breaks
+                Breaks = GetGameplayBreaks(playableBeatmap)
             };
 
             // load the skinning hierarchy first.
@@ -733,13 +734,7 @@ namespace osu.Game.Screens.Play
                         }
                         : null) ?? (Drawable)new Container(),
                     DrawableRuleset.ResumeOverlay?.CreateProxy() ?? new Container(),
-                    PauseOverlay = new PauseOverlay
-                    {
-                        OnResume = Resume,
-                        Retries = RestartCount,
-                        OnRetry = () => Restart(),
-                        OnQuit = () => PerformExitWithConfirmation(),
-                    },
+                    PauseOverlay = CreatePauseOverlay(),
                     // Torii: one-time mid-map skip briefing, created only alongside the skip overlay.
                     (skipBreakBriefingOverlay = skipBreakOverlay != null
                         ? new SkipBreakBriefingOverlay(skipBreaksSingleConfirmation, skipBreaksEnabled) { OnDismiss = onSkipBreakBriefingDismissed }
@@ -847,7 +842,17 @@ namespace osu.Game.Screens.Play
                 samples[i] = samples[i].With(newVolume: 100);
         }
 
-        private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cancellationToken)
+        protected virtual IReadOnlyList<BreakPeriod> GetGameplayBreaks(IBeatmap playableBeatmap) => Beatmap.Value.Beatmap.Breaks;
+
+        protected virtual PauseOverlay CreatePauseOverlay() => new PauseOverlay
+        {
+            OnResume = Resume,
+            Retries = RestartCount,
+            OnRetry = () => Restart(),
+            OnQuit = () => PerformExitWithConfirmation(),
+        };
+
+        protected virtual IBeatmap LoadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cancellationToken)
         {
             IBeatmap playable;
 

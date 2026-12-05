@@ -42,6 +42,7 @@ namespace osu.Game.Screens.RankingV2.Argon
         private GradedCirclesV2 gradedCircles = null!;
         private Sprite rankSprite = null!;
         private Sprite rankSpriteAdditive = null!;
+        private FillFlowContainer practiceRankBadge = null!;
 
         private Drawable glowLayer = null!;
 
@@ -115,6 +116,38 @@ namespace osu.Game.Screens.RankingV2.Argon
                             Alpha = 0,
                             Blending = BlendingParameters.Additive,
                         },
+                        practiceRankBadge = new FillFlowContainer
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new Vector2(0, -14f),
+                            Alpha = 0,
+                            Children =
+                            [
+                                new osu.Game.Graphics.Sprites.OsuSpriteText
+                                {
+                                    Anchor = Anchor.TopCentre,
+                                    Origin = Anchor.TopCentre,
+                                    Text = "P",
+                                    Font = osu.Game.Graphics.OsuFont.Numeric.With(size: 240f),
+                                    Colour = ColourInfo.GradientVertical(Colour4.White, Color4Extensions.FromHex("38bdf8")),
+                                    Shadow = true,
+                                    ShadowColour = Color4Extensions.FromHex("0284c7").Opacity(0.55f),
+                                    ShadowOffset = new Vector2(0, 0.06f),
+                                },
+                                new osu.Game.Graphics.Sprites.OsuSpriteText
+                                {
+                                    Anchor = Anchor.TopCentre,
+                                    Origin = Anchor.TopCentre,
+                                    Text = "PRACTICE",
+                                    Font = osu.Game.Graphics.OsuFont.Default.With(size: 24f, weight: osu.Game.Graphics.FontWeight.Bold),
+                                    Colour = Color4Extensions.FromHex("bae6fd").Opacity(0.92f),
+                                    Spacing = new Vector2(4f, 0),
+                                },
+                            ],
+                        },
                     ]
                 },
                 glowLayer = new Box
@@ -163,7 +196,18 @@ namespace osu.Game.Screens.RankingV2.Argon
                 OsuColour.ForRank(score.Value.Rank).Opacity(0.3f)
             );
 
-            rankSprite.Texture = rankSpriteAdditive.Texture = skinManager.DefaultClassicSkin.GetTexture(DrawableRank.GetLegacyRankTextureName(score.Value.Rank));
+            if (score.Value.Rank == ScoreRank.P)
+            {
+                rankSprite.Alpha = 0;
+                rankSpriteAdditive.Alpha = 0;
+                practiceRankBadge.Alpha = 1;
+            }
+            else
+            {
+                practiceRankBadge.Alpha = 0;
+                rankSprite.Alpha = 1;
+                rankSprite.Texture = rankSpriteAdditive.Texture = skinManager.DefaultClassicSkin.GetTexture(DrawableRank.GetLegacyRankTextureName(score.Value.Rank));
+            }
         }
 
         private double getTargetAccuracy(ScoreProcessor scoreProcessor, bool animated)

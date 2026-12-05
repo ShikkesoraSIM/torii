@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
@@ -17,6 +18,7 @@ using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Lines;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Input.Events;
 using osu.Framework.Layout;
 using osu.Framework.Localisation;
@@ -32,8 +34,10 @@ using osu.Game.Rulesets;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Screens.Play.HUD;
+using osu.Game.Screens.Play.Practice;
 using osuTK;
 using osuTK.Graphics;
+using osuTK.Input;
 
 namespace osu.Game.Screens.Select
 {
@@ -552,33 +556,64 @@ namespace osu.Game.Screens.Select
             }
 
             /// <summary>
-            /// Clean tosu-inspired difficulty strain graph over time.
-            /// Renders a translucent gradient area fill beneath a smooth peak curve plus a subtle live audio-preview playhead.
+            /// <summary>
+            /// Clean tosu-inspired difficulty strain graph over time with interactive Practice Mode range selection.
+            /// Click to start from a point, drag to select a section, or drag either handle to fine-tune, opening the floating practice popover.
             /// </summary>
-            private partial class DifficultyStrainGraph : CompositeDrawable
+            private partial class DifficultyStrainGraph : CompositeDrawable, IHasPopover
             {
                 private const int bucket_count = 64;
                 private const float path_radius = 1.15f;
                 private const int max_cache_entries = 64;
+                private const float handle_grab_px = 11f;
+
+                private enum DragMode
+                {
+                    None,
+                    StartHandle,
+                    EndHandle,
+                    SweepNewRange,
+                }
 
                 private static readonly ConcurrentDictionary<string, DifficultyCalculator.StrainGraphData> strain_cache = new();
 
                 [Resolved(CanBeNull = true)]
                 private MusicController? music { get; set; }
 
+                [Resolved(CanBeNull = true)]
+                private ISongSelect? songSelect { get; set; }
+
                 private readonly LayoutValue pathLayout = new LayoutValue(Invalidation.DrawSize);
                 private readonly Box[] areaBars = new Box[bucket_count];
                 private SmoothPath curvePath = null!;
                 private Box playheadLine = null!;
 
+                // Interactive practice range overlay elements
+                private Box leftCurtain = null!;
+                private Box rightCurtain = null!;
+                private Box selectionBand = null!;
+                private Box startHandleLine = null!;
+                private Box endHandleLine = null!;
+                private Box hoverLine = null!;
+                private Container hoverHintPill = null!;
+                private OsuSpriteText hoverHintText = null!;
+
                 private CancellationTokenSource? calcCts;
                 private ScheduledDelegate? calcDebounce;
                 private string? lastRequestKey;
+                private Guid? lastBeatmapId;
+                private WorkingBeatmap? currentWorking;
 
                 private float[] values = Array.Empty<float>();
                 private double startTime;
                 private double endTime;
                 private Color4 graphColour = Color4.White;
+
+                private PracticeSectionConfig? practiceConfig;
+                private bool hasSelection;
+                private DragMode dragMode = DragMode.None;
+                private double sweepAnchorTime;
+                private bool didDrag;
 
                 public Color4 GraphColour
                 {
@@ -635,6 +670,53 @@ namespace osu.Game.Screens.Select
                             PathRadius = path_radius,
                             Alpha = 0f,
                         },
+                        leftCurtain = new Box
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopLeft,
+                            RelativeSizeAxes = Axes.Both,
+                            Width = 0f,
+                            Colour = Color4.Black.Opacity(0.55f),
+                            Alpha = 0f,
+                        },
+                        rightCurtain = new Box
+                        {
+                            Anchor = Anchor.TopRight,
+                            Origin = Anchor.TopRight,
+                            RelativeSizeAxes = Axes.Both,
+                            Width = 0f,
+                            Colour = Color4.Black.Opacity(0.55f),
+                            Alpha = 0f,
+                        },
+                        selectionBand = new Box
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopLeft,
+                            RelativePositionAxes = Axes.X,
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = PracticePalette.AccentStart.Opacity(0.18f),
+                            Alpha = 0f,
+                        },
+                        startHandleLine = new Box
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopCentre,
+                            RelativePositionAxes = Axes.X,
+                            RelativeSizeAxes = Axes.Y,
+                            Width = 2f,
+                            Colour = PracticePalette.AccentStart,
+                            Alpha = 0f,
+                        },
+                        endHandleLine = new Box
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopCentre,
+                            RelativePositionAxes = Axes.X,
+                            RelativeSizeAxes = Axes.Y,
+                            Width = 2f,
+                            Colour = PracticePalette.AccentEnd,
+                            Alpha = 0f,
+                        },
                         playheadLine = new Box
                         {
                             Anchor = Anchor.TopLeft,
@@ -645,7 +727,66 @@ namespace osu.Game.Screens.Select
                             Colour = Color4.White.Opacity(0.28f),
                             Alpha = 0f,
                         },
+                        hoverLine = new Box
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopCentre,
+                            RelativePositionAxes = Axes.X,
+                            RelativeSizeAxes = Axes.Y,
+                            Width = 1f,
+                            Colour = Color4.White.Opacity(0.45f),
+                            Alpha = 0f,
+                        },
+                        hoverHintPill = new Container
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopCentre,
+                            RelativePositionAxes = Axes.X,
+                            AutoSizeAxes = Axes.Both,
+                            Y = 2f,
+                            Masking = true,
+                            CornerRadius = 3f,
+                            Alpha = 0f,
+                            Children = new Drawable[]
+                            {
+                                new Box
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Colour = new Color4(10, 12, 18, 220),
+                                },
+                                hoverHintText = new OsuSpriteText
+                                {
+                                    Font = OsuFont.Default.With(size: 10f, weight: FontWeight.SemiBold),
+                                    Colour = Color4.White.Opacity(0.90f),
+                                    Margin = new MarginPadding { Horizontal = 5f, Vertical = 1f },
+                                },
+                            },
+                        },
                     };
+                }
+
+                public Popover? GetPopover()
+                {
+                    if (!hasSelection || practiceConfig == null || songSelect == null || !songSelect.CanPractice)
+                        return null;
+
+                    return new PracticeRangePopover(
+                        practiceConfig,
+                        currentWorking?.Beatmap,
+                        cfg => songSelect.StartPractice(cfg),
+                        updateSelectionVisuals,
+                        ClearSelection);
+                }
+
+                public void ClearSelection()
+                {
+                    hasSelection = false;
+                    practiceConfig = null;
+                    dragMode = DragMode.None;
+                    updateSelectionVisuals();
+
+                    if (IsLoaded && !IsDisposed)
+                        this.HidePopover();
                 }
 
                 protected override void LoadComplete()
@@ -658,12 +799,21 @@ namespace osu.Game.Screens.Select
                 {
                     calcDebounce?.Cancel();
                     calcCts?.Cancel();
+                    ClearSelection();
                 }
 
                 public void UpdateBeatmap(WorkingBeatmap? working, RulesetInfo? rulesetInfo, IReadOnlyList<Mod> currentMods, bool immediate = false)
                 {
                     calcDebounce?.Cancel();
                     calcCts?.Cancel();
+
+                    currentWorking = working;
+                    Guid? nextBeatmapId = working?.BeatmapInfo.ID;
+                    if (nextBeatmapId != lastBeatmapId)
+                    {
+                        lastBeatmapId = nextBeatmapId;
+                        ClearSelection();
+                    }
 
                     if (working == null || rulesetInfo == null)
                     {
@@ -856,6 +1006,230 @@ namespace osu.Game.Screens.Select
                     if (Math.Abs(nextX - playheadLine.X) > 0.001f)
                         playheadLine.X = nextX;
                     playheadLine.Alpha = 1f;
+                }
+
+                private bool hasValidTimeRange => endTime > startTime && DrawWidth > 4f;
+
+                private float timeToFrac(double t) => (float)Math.Clamp((t - startTime) / Math.Max(1.0, endTime - startTime), 0.0, 1.0);
+
+                private double xToTime(float localX)
+                {
+                    float frac = DrawWidth > 0 ? Math.Clamp(localX / DrawWidth, 0f, 1f) : 0f;
+                    return startTime + frac * Math.Max(1.0, endTime - startTime);
+                }
+
+                private void ensurePracticeConfig()
+                {
+                    if (practiceConfig == null)
+                    {
+                        practiceConfig = new PracticeSectionConfig
+                        {
+                            BeatmapStartTime = startTime,
+                            BeatmapEndTime = endTime,
+                            StartTime = startTime,
+                            EndTime = endTime,
+                            IsolateSection = true,
+                            LoopSection = false,
+                            NoFail = true,
+                            PlaybackRate = 1.0,
+                        };
+                    }
+                    else
+                    {
+                        practiceConfig.BeatmapStartTime = startTime;
+                        practiceConfig.BeatmapEndTime = endTime;
+                    }
+                }
+
+                private void updateSelectionVisuals()
+                {
+                    if (!IsLoaded)
+                        return;
+
+                    if (!hasSelection || practiceConfig == null || !hasValidTimeRange)
+                    {
+                        leftCurtain.FadeOut(120);
+                        rightCurtain.FadeOut(120);
+                        selectionBand.FadeOut(120);
+                        startHandleLine.FadeOut(120);
+                        endHandleLine.FadeOut(120);
+                        return;
+                    }
+
+                    float sFrac = timeToFrac(practiceConfig.StartTime);
+                    float eFrac = timeToFrac(practiceConfig.EndTime);
+
+                    leftCurtain.Width = sFrac;
+                    rightCurtain.Width = Math.Max(0f, 1f - eFrac);
+                    selectionBand.X = sFrac;
+                    selectionBand.Width = Math.Max(0.003f, eFrac - sFrac);
+                    startHandleLine.X = sFrac;
+                    endHandleLine.X = eFrac;
+
+                    leftCurtain.FadeIn(100);
+                    rightCurtain.FadeIn(100);
+                    selectionBand.FadeIn(100);
+                    startHandleLine.FadeIn(100);
+                    endHandleLine.FadeIn(100);
+                }
+
+                private void updateHoverHint(float localX)
+                {
+                    if (!hasValidTimeRange)
+                        return;
+
+                    float frac = Math.Clamp(localX / DrawWidth, 0f, 1f);
+                    double t = xToTime(localX);
+
+                    hoverLine.X = frac;
+                    hoverLine.Alpha = 1f;
+
+                    string ts = PracticeSectionConfig.FormatTime(t);
+                    hoverHintText.Text = !hasSelection && dragMode == DragMode.None
+                        ? $"{ts}  Drag to practice"
+                        : ts;
+
+                    hoverHintPill.X = Math.Clamp(frac, 0.22f, 0.78f);
+                    hoverHintPill.Alpha = 1f;
+                }
+
+                protected override bool OnMouseMove(MouseMoveEvent e)
+                {
+                    updateHoverHint(e.MousePosition.X);
+                    return base.OnMouseMove(e);
+                }
+
+                protected override void OnHoverLost(HoverLostEvent e)
+                {
+                    if (dragMode == DragMode.None)
+                    {
+                        hoverLine.FadeOut(120);
+                        hoverHintPill.FadeOut(120);
+                    }
+
+                    base.OnHoverLost(e);
+                }
+
+                protected override bool OnMouseDown(MouseDownEvent e)
+                {
+                    if (!hasValidTimeRange || songSelect == null || !songSelect.CanPractice)
+                        return false;
+
+                    if (e.Button == MouseButton.Right)
+                    {
+                        if (hasSelection)
+                            ClearSelection();
+                        return true;
+                    }
+
+                    if (e.Button != MouseButton.Left)
+                        return false;
+
+                    didDrag = false;
+                    float mouseX = e.MousePosition.X;
+
+                    if (hasSelection && practiceConfig != null)
+                    {
+                        float startPx = timeToFrac(practiceConfig.StartTime) * DrawWidth;
+                        float endPx = timeToFrac(practiceConfig.EndTime) * DrawWidth;
+                        float distStart = Math.Abs(mouseX - startPx);
+                        float distEnd = Math.Abs(mouseX - endPx);
+
+                        if (distStart <= handle_grab_px && distStart <= distEnd)
+                        {
+                            dragMode = DragMode.StartHandle;
+                            this.HidePopover();
+                            return true;
+                        }
+
+                        if (distEnd <= handle_grab_px)
+                        {
+                            dragMode = DragMode.EndHandle;
+                            this.HidePopover();
+                            return true;
+                        }
+                    }
+
+                    dragMode = DragMode.SweepNewRange;
+                    sweepAnchorTime = xToTime(mouseX);
+                    this.HidePopover();
+                    return true;
+                }
+
+                protected override bool OnDragStart(DragStartEvent e) => e.Button == MouseButton.Left && dragMode != DragMode.None && hasValidTimeRange;
+
+                protected override void OnDrag(DragEvent e)
+                {
+                    if (!hasValidTimeRange || dragMode == DragMode.None)
+                        return;
+
+                    didDrag = true;
+                    ensurePracticeConfig();
+                    double t = xToTime(e.MousePosition.X);
+                    double minGap = Math.Min(PracticeSectionConfig.MIN_SECTION_MS, Math.Max(0, endTime - startTime));
+
+                    switch (dragMode)
+                    {
+                        case DragMode.StartHandle:
+                            practiceConfig!.StartTime = Math.Clamp(t, startTime, Math.Max(startTime, practiceConfig.EndTime - minGap));
+                            break;
+
+                        case DragMode.EndHandle:
+                            practiceConfig!.EndTime = Math.Clamp(t, Math.Min(endTime, practiceConfig.StartTime + minGap), endTime);
+                            practiceConfig.IsolateSection = true;
+                            break;
+
+                        case DragMode.SweepNewRange:
+                            double a = Math.Min(sweepAnchorTime, t);
+                            double b = Math.Max(sweepAnchorTime, t);
+                            if (b - a < minGap)
+                                b = Math.Min(endTime, a + minGap);
+                            practiceConfig!.StartTime = a;
+                            practiceConfig.EndTime = b;
+                            practiceConfig.IsolateSection = true;
+                            break;
+                    }
+
+                    practiceConfig!.ClampToBounds();
+                    hasSelection = true;
+                    updateSelectionVisuals();
+                    updateHoverHint(e.MousePosition.X);
+                    base.OnDrag(e);
+                }
+
+                protected override void OnDragEnd(DragEndEvent e)
+                {
+                    dragMode = DragMode.None;
+
+                    if (hasSelection && practiceConfig != null)
+                        this.ShowPopover();
+
+                    base.OnDragEnd(e);
+                }
+
+                protected override void OnMouseUp(MouseUpEvent e)
+                {
+                    if (e.Button == MouseButton.Left && dragMode != DragMode.None)
+                    {
+                        bool wasClick = !didDrag;
+                        dragMode = DragMode.None;
+
+                        if (wasClick && hasValidTimeRange && songSelect != null)
+                        {
+                            ensurePracticeConfig();
+                            double clicked = xToTime(e.MousePosition.X);
+                            double minGap = Math.Min(PracticeSectionConfig.MIN_SECTION_MS, Math.Max(0, endTime - startTime));
+                            practiceConfig!.StartTime = Math.Clamp(clicked, startTime, Math.Max(startTime, endTime - minGap));
+                            practiceConfig.EndTime = endTime;
+                            practiceConfig.IsolateSection = false;
+                            practiceConfig.ClampToBounds();
+                            hasSelection = true;
+                            updateSelectionVisuals();
+                            this.ShowPopover();
+                        }
+                    }
+
+                    base.OnMouseUp(e);
                 }
 
                 protected override void Dispose(bool isDisposing)

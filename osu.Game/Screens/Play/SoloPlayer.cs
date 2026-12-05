@@ -7,6 +7,8 @@ using System;
 using System.Diagnostics;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Screens;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
 using osu.Game.Extensions;
@@ -15,6 +17,7 @@ using osu.Game.Online.Rooms;
 using osu.Game.Online.Solo;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play.Leaderboards;
+using osu.Game.Screens.Play.Practice;
 
 namespace osu.Game.Screens.Play
 {
@@ -39,6 +42,78 @@ namespace osu.Game.Screens.Play
         private void load()
         {
             AddInternal(leaderboardProvider);
+        }
+
+        protected override PauseOverlay CreatePauseOverlay() => new SoloPauseOverlayWithPractice(this)
+        {
+            OnResume = Resume,
+            Retries = RestartCount,
+            OnRetry = () => Restart(),
+            OnQuit = () => PerformExitWithConfirmation(),
+        };
+
+        private void enterPracticeModeFromCurrentPosition()
+        {
+            if (!this.IsCurrentScreen() || !LoadedBeatmapSuccessfully || Beatmap.Value is DummyWorkingBeatmap || Beatmap.Value?.Beatmap == null)
+                return;
+
+            double currentTime = double.IsFinite(GameplayClockContainer.CurrentTime) ? GameplayClockContainer.CurrentTime : 0;
+            var config = PracticeSectionConfig.CreateFromBeatmap(
+                Beatmap.Value.Beatmap,
+                startTime: Math.Max(0, currentTime - 2000.0),
+                isolate: false,
+                loop: false);
+
+            ValidForResume = false;
+            GameplayState.HasQuit = true;
+            PauseOverlay.StopAllSamples();
+            (GameplayClockContainer as MasterGameplayClockContainer)?.StopUsingBeatmapClock();
+
+            this.Push(new PracticePlayerLoader(config));
+        }
+
+        private partial class SoloPauseOverlayWithPractice : PauseOverlay
+        {
+            private readonly SoloPlayer soloPlayer;
+            private PracticeMiniButton practiceButton;
+
+            public SoloPauseOverlayWithPractice(SoloPlayer soloPlayer)
+            {
+                this.soloPlayer = soloPlayer;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load()
+            {
+                FooterContent.Padding = new MarginPadding { Bottom = 28f };
+                FooterContent.Child = practiceButton = new PracticeMiniButton(
+                    "Practice from here",
+                    PracticePalette.AccentStart,
+                    height: 30f,
+                    fontSize: 12.5f,
+                    horizontalPadding: 14f)
+                {
+                    Anchor = Anchor.BottomCentre,
+                    Origin = Anchor.BottomCentre,
+                    TooltipText = "Switch to unsubmitted Practice Mode starting at this timestamp (with section isolation and looping)",
+                    Action = () =>
+                    {
+                        Hide();
+                        soloPlayer.enterPracticeModeFromCurrentPosition();
+                    },
+                };
+            }
+
+            protected override void PopIn()
+            {
+                base.PopIn();
+
+                if (practiceButton != null && soloPlayer.LoadedBeatmapSuccessfully)
+                {
+                    double t = Math.Max(0, soloPlayer.GameplayClockContainer.CurrentTime);
+                    practiceButton.Label = $"Practice from here ({PracticeSectionConfig.FormatTime(t)})";
+                }
+            }
         }
 
         protected override APIRequest<APIScoreToken> CreateTokenRequest()
