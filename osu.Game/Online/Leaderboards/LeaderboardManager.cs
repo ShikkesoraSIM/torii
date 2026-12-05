@@ -47,6 +47,47 @@ namespace osu.Game.Online.Leaderboards
         [Resolved]
         private RulesetStore rulesets { get; set; } = null!;
 
+        [Resolved(CanBeNull = true)]
+        private ReplayExtrasStore? replayExtras { get; set; }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            ReplayExtrasStore.AnyExtrasChanged += onReplayExtrasChanged;
+        }
+
+        private void onReplayExtrasChanged(string scoreHash) => Schedule(() =>
+        {
+            if (IsDisposed || CurrentCriteria?.Scope != BeatmapLeaderboardScope.Local || replayExtras == null)
+                return;
+
+            var current = scores.Value;
+            if (current == null || current.TopScores.Count == 0)
+                return;
+
+            bool updated = false;
+            var refreshed = new List<ScoreInfo>(current.TopScores.Count);
+
+            foreach (var s in current.TopScores)
+            {
+                if (string.Equals(s.Hash, scoreHash, StringComparison.OrdinalIgnoreCase) && replayExtras.HasPracticeSession(s.Hash) && s.Rank != ScoreRank.P)
+                {
+                    var clone = s.DeepClone();
+                    clone.Rank = ScoreRank.P;
+                    clone.Passed = true;
+                    refreshed.Add(clone);
+                    updated = true;
+                }
+                else
+                {
+                    refreshed.Add(s);
+                }
+            }
+
+            if (updated)
+                scores.Value = LeaderboardScores.Success(refreshed, scoresRequested: refreshed.Count, totalScores: refreshed.Count, null);
+        });
+
         /// <summary>
         /// Fetch leaderboard content with the new criteria specified in the background.
         /// On completion, <see cref="Scores"/> will be updated with the results from this call (unless a more recent call with a different criteria has completed).
@@ -225,6 +266,21 @@ namespace osu.Game.Online.Leaderboards
             newScores = newScores.Detach().OrderByCriteria(CurrentCriteria.Sorting);
 
             var newScoresArray = newScores.ToArray();
+
+            // Torii: Practice scores are stored with upstream-safe Rank=F / Passed=false in shared client.realm
+            // and identified via the torii/replay-extras PracticeSession sidecar. Promote detached in-memory scores to Rank P.
+            if (replayExtras != null)
+            {
+                foreach (var s in newScoresArray)
+                {
+                    if (replayExtras.HasPracticeSession(s.Hash))
+                    {
+                        s.Rank = ScoreRank.P;
+                        s.Passed = true;
+                    }
+                }
+            }
+
             scores.Value = LeaderboardScores.Success(newScoresArray, scoresRequested: newScoresArray.Length, totalScores: newScoresArray.Length, null);
         }
 
@@ -232,6 +288,7 @@ namespace osu.Game.Online.Leaderboards
         {
             base.Dispose(isDisposing);
 
+            ReplayExtrasStore.AnyExtrasChanged -= onReplayExtrasChanged;
             localScoreSubscription?.Dispose();
             beatmapUpdateSubscription?.Dispose();
             inFlightOnlineRequest?.Cancel();

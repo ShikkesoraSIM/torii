@@ -308,11 +308,11 @@ namespace osu.Game.Screens.RankingV2.Argon
                 });
             }
 
-            if (score.Value.Rank != ScoreRank.F)
+            if (score.Value.Rank != ScoreRank.F && score.Value.Rank != ScoreRank.P)
             {
                 int index = 0;
 
-                foreach (var scoreRank in Enum.GetValues<ScoreRank>().Where(r => r <= score.Value.Rank && r != ScoreRank.F && r != ScoreRank.XH && r != ScoreRank.SH))
+                foreach (var scoreRank in Enum.GetValues<ScoreRank>().Where(r => r <= score.Value.Rank && r != ScoreRank.F && r != ScoreRank.P && r != ScoreRank.XH && r != ScoreRank.SH))
                 {
                     using (BeginAbsoluteSequence(
                                startTime + ACCURACY_TRANSFORM_DELAY + inverseEasing(accuracy_transform_easing, Math.Min(1 - VIRTUAL_SS_PERCENTAGE, scoreProcessor.AccuracyCutoffFromRank(scoreRank)) / initialAccuracy) * accuracy_transform_duration))

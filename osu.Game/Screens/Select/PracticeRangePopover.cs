@@ -98,14 +98,14 @@ namespace osu.Game.Screens.Select
             {
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(14f, 0),
-                Padding = new MarginPadding { Horizontal = 14f, Vertical = 12f },
+                Spacing = new Vector2(12f, 0),
+                Padding = new MarginPadding { Horizontal = 12f, Vertical = 11f },
                 Children = new Drawable[]
                 {
                     // Left column: framed 4:3 Start/End View mini playfield + Play Preview & note steppers
                     new FillFlowContainer
                     {
-                        Width = 208f,
+                        Width = 192f,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
                         Spacing = new Vector2(0, 6f),
@@ -113,7 +113,7 @@ namespace osu.Game.Screens.Select
                         {
                             playfieldPreview = new PracticePlayfieldPreview(allowAudioPreview: true)
                             {
-                                Size = new Vector2(208f, 156f),
+                                Size = new Vector2(192f, 144f),
                                 OnObjectSelected = snapActiveEdgeToObject,
                                 OnScrollStep = stepActiveEdgeObject,
                                 OnPreviewPlaybackStateChanged = updatePreviewPlayButton,
@@ -124,7 +124,7 @@ namespace osu.Game.Screens.Select
                                 Height = 24f,
                                 Children = new Drawable[]
                                 {
-                                    playPreviewButton = new PracticeMiniButton("Preview", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 9f, icon: FontAwesome.Solid.Play)
+                                    playPreviewButton = new PracticeMiniButton("Preview", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 8.5f, icon: FontAwesome.Solid.Play)
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
@@ -143,20 +143,22 @@ namespace osu.Game.Screens.Select
                             },
                         },
                     },
-                    // Right column: uncluttered Apple-clean stack
+                    // Right column: compact, tight Apple-clean stack with zero wasted space
                     rightColumn = new FillFlowContainer
                     {
-                        Width = 248f,
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.CentreLeft,
+                        Width = 204f,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
-                        Spacing = new Vector2(0, 10f),
+                        Spacing = new Vector2(0, 9f),
                         Children = new Drawable[]
                         {
                             // Row 1: Header + summary + Clear
                             new Container
                             {
                                 RelativeSizeAxes = Axes.X,
-                                Height = 22f,
+                                Height = 20f,
                                 Children = new Drawable[]
                                 {
                                     new FillFlowContainer
@@ -165,14 +167,14 @@ namespace osu.Game.Screens.Select
                                         Origin = Anchor.CentreLeft,
                                         AutoSizeAxes = Axes.Both,
                                         Direction = FillDirection.Horizontal,
-                                        Spacing = new Vector2(6f, 0),
+                                        Spacing = new Vector2(5f, 0),
                                         Children = new Drawable[]
                                         {
                                             new Circle
                                             {
                                                 Anchor = Anchor.CentreLeft,
                                                 Origin = Anchor.CentreLeft,
-                                                Size = new Vector2(6.5f),
+                                                Size = new Vector2(6f),
                                                 Colour = PracticePalette.AccentStart,
                                             },
                                             new OsuSpriteText
@@ -180,20 +182,20 @@ namespace osu.Game.Screens.Select
                                                 Anchor = Anchor.CentreLeft,
                                                 Origin = Anchor.CentreLeft,
                                                 Text = "Practice",
-                                                Font = OsuFont.Default.With(size: 13.5f, weight: FontWeight.Bold),
+                                                Font = OsuFont.Default.With(size: 13f, weight: FontWeight.Bold),
                                                 Colour = PracticePalette.TextPrimary,
                                             },
                                             summaryText = new OsuSpriteText
                                             {
                                                 Anchor = Anchor.CentreLeft,
                                                 Origin = Anchor.CentreLeft,
-                                                Font = OsuFont.Default.With(size: 11f, weight: FontWeight.Medium),
+                                                Font = OsuFont.Default.With(size: 10.5f, weight: FontWeight.Medium),
                                                 Colour = PracticePalette.TextMuted,
-                                                Margin = new MarginPadding { Left = 2f },
+                                                Margin = new MarginPadding { Left = 1f },
                                             },
                                         },
                                     },
-                                    new PracticeMiniButton("Clear", Color4.White.Opacity(0.45f), height: 20f, fontSize: 10.5f, horizontalPadding: 6f)
+                                    new PracticeMiniButton("Clear", Color4.White.Opacity(0.45f), height: 19f, fontSize: 10f, horizontalPadding: 5.5f)
                                     {
                                         Anchor = Anchor.CentreRight,
                                         Origin = Anchor.CentreRight,
@@ -207,16 +209,16 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 2: Side-by-side interactive Start View (Blue) / End View (Orange) cards
+                            // Row 2: Compact Start View (Blue) / End View (Orange) cards sized cleanly up to 1:00:00.0
                             new GridContainer
                             {
                                 RelativeSizeAxes = Axes.X,
-                                Height = 46f,
+                                Height = 42f,
                                 RowDimensions = new[] { new Dimension() },
                                 ColumnDimensions = new[]
                                 {
                                     new Dimension(),
-                                    new Dimension(GridSizeMode.Absolute, 8f),
+                                    new Dimension(GridSizeMode.Absolute, 6f),
                                     new Dimension(),
                                 },
                                 Content = new[]
@@ -241,11 +243,11 @@ namespace osu.Game.Screens.Select
                                                     Action = () => setActiveView(PracticePreviewViewMode.End),
                                                     OnScrollStep = delta => stepEdge(PracticePreviewViewMode.End, delta),
                                                 },
-                                                fullEndButton = new PracticeMiniButton("Full", PracticePalette.AccentEnd, height: 17f, fontSize: 9.5f, horizontalPadding: 5f)
+                                                fullEndButton = new PracticeMiniButton("Full", PracticePalette.AccentEnd, height: 15.5f, fontSize: 8.8f, horizontalPadding: 4.5f)
                                                 {
                                                     Anchor = Anchor.TopRight,
                                                     Origin = Anchor.TopRight,
-                                                    Margin = new MarginPadding { Top = 5f, Right = 5f },
+                                                    Margin = new MarginPadding { Top = 4f, Right = 4f },
                                                     TooltipText = "Play until the end of the beatmap",
                                                     Action = () =>
                                                     {
@@ -261,13 +263,13 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 3: Single clean row of 3 pills (Isolate, Loop, Auto)
+                            // Row 3: Single compact row of 3 pills (Isolate, Loop, Auto)
                             new FillFlowContainer
                             {
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
                                 Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(6f, 0),
+                                Spacing = new Vector2(5f, 0),
                                 Children = new Drawable[]
                                 {
                                     isolateToggle = new PracticePillToggle("Isolate", PracticePalette.AccentStart, config.IsolateSection)
@@ -300,12 +302,10 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 4: Full-width primary Start Practice CTA
-                            startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 32f, fontSize: 12.5f, horizontalPadding: 14f)
+                            // Row 4: Compact Start Practice primary CTA proportioned cleanly to the Start/End cards
+                            startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 28f, fontSize: 12f, horizontalPadding: 14f, icon: FontAwesome.Solid.Play)
                             {
-                                AutoSizeAxes = Axes.None,
-                                RelativeSizeAxes = Axes.X,
-                                Margin = new MarginPadding { Top = 6f },
+                                Margin = new MarginPadding { Top = 3f },
                                 Highlighted = true,
                                 TooltipText = "Start Practice (Enter)",
                                 Action = launchPractice,

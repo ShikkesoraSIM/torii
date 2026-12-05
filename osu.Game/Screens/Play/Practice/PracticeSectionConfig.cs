@@ -185,6 +185,16 @@ namespace osu.Game.Screens.Play.Practice
 
             double clamped = Math.Max(0, ms);
             var ts = TimeSpan.FromMilliseconds(clamped);
+            int hours = (int)ts.TotalHours;
+
+            if (hours > 0)
+            {
+                if (showTenths)
+                    return $"{hours}:{ts.Minutes:00}:{ts.Seconds:00}.{ts.Milliseconds / 100}";
+
+                return $"{hours}:{ts.Minutes:00}:{ts.Seconds:00}";
+            }
+
             int totalMinutes = (int)ts.TotalMinutes;
 
             if (showTenths)

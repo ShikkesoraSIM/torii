@@ -137,7 +137,7 @@ namespace osu.Game.Screens.Play.Practice
             initialIsolate = config.IsolateSection;
             initialAutoLeadInMs = config.AutoLeadInMs;
 
-            Width = 680f;
+            Width = 560f;
             AutoSizeAxes = Axes.Y;
             Masking = true;
             CornerRadius = 12f;
@@ -180,8 +180,8 @@ namespace osu.Game.Screens.Play.Practice
                             RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
                             ColumnDimensions = new[]
                             {
-                                new Dimension(GridSizeMode.Absolute, 208f),
-                                new Dimension(GridSizeMode.Absolute, 14f),
+                                new Dimension(GridSizeMode.Absolute, 192f),
+                                new Dimension(GridSizeMode.Absolute, 12f),
                                 new Dimension(),
                             },
                             Content = new[]
@@ -199,7 +199,7 @@ namespace osu.Game.Screens.Play.Practice
                                         {
                                             playfieldPreview = new PracticePlayfieldPreview(allowAudioPreview: false)
                                             {
-                                                Size = new Vector2(208f, 156f),
+                                                Size = new Vector2(192f, 144f),
                                                 OnObjectSelected = snapActiveEdgeToObject,
                                                 OnScrollStep = stepActiveEdgeObject,
                                                 OnPreviewPlaybackStateChanged = updatePreviewPlayButton,
@@ -285,12 +285,12 @@ namespace osu.Game.Screens.Play.Practice
                                             new GridContainer
                                             {
                                                 RelativeSizeAxes = Axes.X,
-                                                Height = 46f,
+                                                Height = 42f,
                                                 RowDimensions = new[] { new Dimension() },
                                                 ColumnDimensions = new[]
                                                 {
                                                     new Dimension(),
-                                                    new Dimension(GridSizeMode.Absolute, 8f),
+                                                    new Dimension(GridSizeMode.Absolute, 6f),
                                                     new Dimension(),
                                                 },
                                                 Content = new[]

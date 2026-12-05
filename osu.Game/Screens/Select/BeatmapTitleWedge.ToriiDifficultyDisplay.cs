@@ -599,7 +599,6 @@ namespace osu.Game.Screens.Select
                 private Box selectionBandFill = null!;
                 private PracticeRangeHandle startHandle = null!;
                 private PracticeRangeHandle endHandle = null!;
-                private Container reopenPill = null!;
                 private Box hoverLine = null!;
                 private Container hoverHintPill = null!;
                 private OsuSpriteText hoverHintText = null!;
@@ -621,7 +620,9 @@ namespace osu.Game.Screens.Select
                 private double lastRenderedPracticeEnd = double.NaN;
                 private bool hasSelection;
                 private bool isPopoverOpen;
+                private PracticeRangePopover? activePopover;
                 private double lastPopoverClosedTime = double.MinValue;
+                private bool popoverClosedWhileHovered;
                 private ScheduledDelegate? hoverReopenDelegate;
                 private DragMode dragMode = DragMode.None;
                 private double sweepAnchorTime;
@@ -743,34 +744,6 @@ namespace osu.Game.Screens.Select
                         {
                             Alpha = 0f,
                         },
-                        reopenPill = new Container
-                        {
-                            Anchor = Anchor.BottomLeft,
-                            Origin = Anchor.BottomCentre,
-                            RelativePositionAxes = Axes.X,
-                            AutoSizeAxes = Axes.Both,
-                            Y = -2f,
-                            Masking = true,
-                            CornerRadius = 4f,
-                            BorderThickness = 1f,
-                            BorderColour = PracticePalette.AccentStart.Opacity(0.55f),
-                            Alpha = 0f,
-                            Children = new Drawable[]
-                            {
-                                new Box
-                                {
-                                    RelativeSizeAxes = Axes.Both,
-                                    Colour = new Color4(12, 15, 24, 215),
-                                },
-                                new OsuSpriteText
-                                {
-                                    Text = "Practice",
-                                    Font = OsuFont.Default.With(size: 9.5f, weight: FontWeight.Bold),
-                                    Colour = PracticePalette.AccentStart.Lighten(0.18f),
-                                    Margin = new MarginPadding { Horizontal = 6f, Vertical = 1f },
-                                },
-                            },
-                        },
                         playheadLine = new Box
                         {
                             Anchor = Anchor.TopLeft,
@@ -824,7 +797,7 @@ namespace osu.Game.Screens.Select
                     if (!hasSelection || practiceConfig == null || songSelect == null || !songSelect.CanPractice)
                         return null;
 
-                    return new PracticeRangePopover(
+                    activePopover = new PracticeRangePopover(
                         practiceConfig,
                         currentWorking?.Beatmap,
                         cfg => songSelect.StartPractice(cfg),
@@ -832,6 +805,8 @@ namespace osu.Game.Screens.Select
                         ClearSelection,
                         lastInteractedViewMode,
                         onPopoverVisibilityChanged);
+
+                    return activePopover;
                 }
 
                 private void onPopoverVisibilityChanged(bool open)
@@ -840,12 +815,14 @@ namespace osu.Game.Screens.Select
 
                     if (open)
                     {
+                        popoverClosedWhileHovered = false;
                         hoverReopenDelegate?.Cancel();
                         hoverReopenDelegate = null;
                     }
                     else
                     {
                         lastPopoverClosedTime = Time.Current;
+                        popoverClosedWhileHovered = IsHovered;
                     }
                 }
 
@@ -855,6 +832,8 @@ namespace osu.Game.Screens.Select
                     hoverReopenDelegate = null;
                     hasSelection = false;
                     isPopoverOpen = false;
+                    activePopover = null;
+                    popoverClosedWhileHovered = false;
                     practiceConfig = null;
                     dragMode = DragMode.None;
                     updateSelectionVisuals();
@@ -867,12 +846,6 @@ namespace osu.Game.Screens.Select
                 {
                     base.LoadComplete();
                     applyGraphColours(instant: true);
-
-                    // Gentle idle floating bob on the Practice reopen pill so it feels alive and inviting.
-                    reopenPill.MoveToY(-3.5f, 1050, Easing.InOutSine)
-                              .Then()
-                              .MoveToY(-1.5f, 1050, Easing.InOutSine)
-                              .Loop();
                 }
 
                 public void CancelPending()
@@ -1016,6 +989,10 @@ namespace osu.Game.Screens.Select
                     {
                         updateSelectionVisuals();
                     }
+
+                    // Keep hover-to-reopen reliable even when the cursor rests stationary over the graph or either notch.
+                    if (IsHovered && hasSelection && practiceConfig != null && dragMode == DragMode.None)
+                        tryScheduleHoverReopen();
                 }
 
                 private void rebuildCurvePath()
@@ -1145,7 +1122,6 @@ namespace osu.Game.Screens.Select
                         selectionBand.FadeOut(120);
                         startHandle.FadeOut(120);
                         endHandle.FadeOut(120);
-                        reopenPill.FadeOut(120);
                         startHandle.SetInteractionState(false, false);
                         endHandle.SetInteractionState(false, false);
                         return;
@@ -1162,14 +1138,12 @@ namespace osu.Game.Screens.Select
                     selectionBand.Width = Math.Max(0.003f, eFrac - sFrac);
                     startHandle.X = sFrac;
                     endHandle.X = eFrac;
-                    reopenPill.X = Math.Clamp((sFrac + eFrac) * 0.5f, 0.14f, 0.86f);
 
                     leftCurtain.FadeIn(100);
                     rightCurtain.FadeIn(100);
                     selectionBand.FadeIn(100);
                     startHandle.FadeIn(100);
                     endHandle.FadeIn(100);
-                    reopenPill.FadeTo(dragMode == DragMode.None ? 0.92f : 0f, 100);
                 }
 
                 private enum HoverZone
@@ -1235,37 +1209,55 @@ namespace osu.Game.Screens.Select
                             : ColourInfo.GradientVertical(PracticePalette.AccentStart.Opacity(0.19f), PracticePalette.AccentStart.Opacity(0.05f)),
                         140, Easing.OutQuint);
 
-                    reopenPill.ScaleTo(localX.HasValue ? 1.12f : 1.0f, 300, Easing.OutElasticHalf);
-                    reopenPill.BorderColour = localX.HasValue
-                        ? Color4.White.Opacity(0.90f)
-                        : PracticePalette.AccentStart.Opacity(0.55f);
-
-                    // Hovering ANYWHERE over the strain graph smoothly re-opens the Practice popover when a selection exists.
-                    if (localX.HasValue && hasSelection && practiceConfig != null && !isPopoverOpen && dragMode == DragMode.None && songSelect?.CanPractice == true)
+                    // Hovering ANYWHERE over the strain graph (including either notch) smoothly re-opens the Practice popover when a selection exists.
+                    if (localX.HasValue && hasSelection && practiceConfig != null && dragMode == DragMode.None)
                     {
                         if (zone == HoverZone.StartHandle)
                             lastInteractedViewMode = PracticePreviewViewMode.Start;
                         else if (zone == HoverZone.EndHandle)
                             lastInteractedViewMode = PracticePreviewViewMode.End;
 
-                        if (hoverReopenDelegate == null && Time.Current - lastPopoverClosedTime > 650.0)
-                        {
-                            hoverReopenDelegate = Scheduler.AddDelayed(() =>
-                            {
-                                hoverReopenDelegate = null;
-
-                                if (!IsLoaded || IsDisposed || !IsHovered || !hasSelection || practiceConfig == null || isPopoverOpen || dragMode != DragMode.None)
-                                    return;
-
-                                this.ShowPopover();
-                            }, 120);
-                        }
+                        tryScheduleHoverReopen();
                     }
                     else if (!localX.HasValue)
                     {
                         hoverReopenDelegate?.Cancel();
                         hoverReopenDelegate = null;
                     }
+                }
+
+                private void tryScheduleHoverReopen()
+                {
+                    if (!IsLoaded || IsDisposed || !IsHovered || !hasSelection || practiceConfig == null || dragMode != DragMode.None || songSelect?.CanPractice != true)
+                        return;
+
+                    // Self-heal if PopoverContainer closed or disposed the active popover externally.
+                    if (isPopoverOpen && (activePopover == null || activePopover.Parent == null || activePopover.State.Value == Visibility.Hidden))
+                        isPopoverOpen = false;
+
+                    if (isPopoverOpen || hoverReopenDelegate != null)
+                        return;
+
+                    // Zero cooldown when entering from outside the graph; short grace period only when the user just dismissed it while hovering the graph to grab a handle.
+                    double requiredCooldown = popoverClosedWhileHovered ? 450.0 : 0.0;
+                    if (Time.Current - lastPopoverClosedTime < requiredCooldown)
+                        return;
+
+                    hoverReopenDelegate = Scheduler.AddDelayed(() =>
+                    {
+                        hoverReopenDelegate = null;
+
+                        if (!IsLoaded || IsDisposed || !IsHovered || !hasSelection || practiceConfig == null || dragMode != DragMode.None || songSelect?.CanPractice != true)
+                            return;
+
+                        if (isPopoverOpen && (activePopover == null || activePopover.Parent == null || activePopover.State.Value == Visibility.Hidden))
+                            isPopoverOpen = false;
+
+                        if (isPopoverOpen)
+                            return;
+
+                        this.ShowPopover();
+                    }, 100);
                 }
 
                 private void updateHoverHint(float localX)
@@ -1313,6 +1305,12 @@ namespace osu.Game.Screens.Select
                     hoverHintPill.Alpha = 1f;
                 }
 
+                protected override bool OnHover(HoverEvent e)
+                {
+                    updateHoverHint(e.MousePosition.X);
+                    return base.OnHover(e);
+                }
+
                 protected override bool OnMouseMove(MouseMoveEvent e)
                 {
                     updateHoverHint(e.MousePosition.X);
@@ -1321,6 +1319,7 @@ namespace osu.Game.Screens.Select
 
                 protected override void OnHoverLost(HoverLostEvent e)
                 {
+                    popoverClosedWhileHovered = false;
                     hoverReopenDelegate?.Cancel();
                     hoverReopenDelegate = null;
 

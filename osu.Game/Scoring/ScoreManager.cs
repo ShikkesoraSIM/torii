@@ -59,6 +59,27 @@ namespace osu.Game.Scoring
             };
 
             replayExtras = new ReplayExtrasStore(storage);
+
+            // Torii: migrate any early local Practice scores stored with RankInt == ScoreRank.P (-2) back to upstream-safe
+            // RankInt == ScoreRank.F (-1) + Passed = false so shared client.realm databases stay 100% compatible.
+            try
+            {
+                if (realm.Run(r => r.All<ScoreInfo>().Any(s => s.RankInt == (int)ScoreRank.P)))
+                {
+                    realm.Write(r =>
+                    {
+                        foreach (var s in r.All<ScoreInfo>().Where(s => s.RankInt == (int)ScoreRank.P))
+                        {
+                            s.RankInt = (int)ScoreRank.F;
+                            s.Passed = false;
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to migrate legacy Practice score ranks to upstream-safe Realm values.", LoggingTarget.Database);
+            }
         }
 
         /// <summary>
@@ -74,7 +95,18 @@ namespace osu.Game.Scoring
         {
             ScoreInfo? databasedScoreInfo = getDatabasedScoreInfo(scoreInfo);
 
-            return databasedScoreInfo == null ? null : scoreImporter.GetScore(databasedScoreInfo);
+            if (databasedScoreInfo == null)
+                return null;
+
+            var score = scoreImporter.GetScore(databasedScoreInfo);
+
+            if (score != null && replayExtras.HasPracticeSession(score.ScoreInfo.Hash))
+            {
+                score.ScoreInfo.Rank = ScoreRank.P;
+                score.ScoreInfo.Passed = true;
+            }
+
+            return score;
         }
 
         /// <summary>
