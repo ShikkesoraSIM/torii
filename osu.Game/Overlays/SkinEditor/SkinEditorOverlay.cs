@@ -19,6 +19,7 @@ using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Cursor;
 using osu.Game.Input.Bindings;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
@@ -38,8 +39,10 @@ namespace osu.Game.Overlays.SkinEditor
     /// A container which handles loading a skin editor on user request for a specified target.
     /// This also handles the scaling / positioning adjustment of the target.
     /// </summary>
-    public partial class SkinEditorOverlay : OverlayContainer, IKeyBindingHandler<GlobalAction>
+    public partial class SkinEditorOverlay : OverlayContainer, IKeyBindingHandler<GlobalAction>, IRequiresPrecisionCursor
     {
+        public bool RequiresPrecisionCursor => State.Value == Visibility.Visible;
+
         private readonly ScalingContainer scalingContainer;
 
         protected override bool BlockNonPositionalInput => true;

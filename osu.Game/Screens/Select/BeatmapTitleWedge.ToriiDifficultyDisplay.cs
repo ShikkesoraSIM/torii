@@ -28,6 +28,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Overlays;
 using osu.Game.Rulesets;
@@ -560,7 +561,7 @@ namespace osu.Game.Screens.Select
             /// Clean tosu-inspired difficulty strain graph over time with interactive Practice Mode range selection.
             /// Click to start from a point, drag to select a section, or drag either handle to fine-tune, opening the floating practice popover.
             /// </summary>
-            private partial class DifficultyStrainGraph : CompositeDrawable, IHasPopover
+            private partial class DifficultyStrainGraph : CompositeDrawable, IHasPopover, IRequiresPrecisionCursor
             {
                 private const int bucket_count = 64;
                 private const float path_radius = 1.15f;
@@ -594,7 +595,8 @@ namespace osu.Game.Screens.Select
                 // Interactive practice range overlay elements
                 private Box leftCurtain = null!;
                 private Box rightCurtain = null!;
-                private Box selectionBand = null!;
+                private Container selectionBand = null!;
+                private Box selectionBandFill = null!;
                 private PracticeRangeHandle startHandle = null!;
                 private PracticeRangeHandle endHandle = null!;
                 private Container reopenPill = null!;
@@ -641,6 +643,8 @@ namespace osu.Game.Screens.Select
                 public DifficultyStrainGraph()
                 {
                     AddLayout(pathLayout);
+                    Masking = true;
+                    CornerRadius = 6f;
                 }
 
                 [BackgroundDependencyLoader]
@@ -680,13 +684,14 @@ namespace osu.Game.Screens.Select
                             PathRadius = path_radius,
                             Alpha = 0f,
                         },
+                        // Smooth feathered outer vignette curtains (soft fade toward handles instead of a harsh dark block)
                         leftCurtain = new Box
                         {
                             Anchor = Anchor.TopLeft,
                             Origin = Anchor.TopLeft,
                             RelativeSizeAxes = Axes.Both,
                             Width = 0f,
-                            Colour = Color4.Black.Opacity(0.55f),
+                            Colour = ColourInfo.GradientHorizontal(Color4.Black.Opacity(0.48f), Color4.Black.Opacity(0.14f)),
                             Alpha = 0f,
                         },
                         rightCurtain = new Box
@@ -695,17 +700,40 @@ namespace osu.Game.Screens.Select
                             Origin = Anchor.TopRight,
                             RelativeSizeAxes = Axes.Both,
                             Width = 0f,
-                            Colour = Color4.Black.Opacity(0.55f),
+                            Colour = ColourInfo.GradientHorizontal(Color4.Black.Opacity(0.14f), Color4.Black.Opacity(0.48f)),
                             Alpha = 0f,
                         },
-                        selectionBand = new Box
+                        selectionBand = new Container
                         {
                             Anchor = Anchor.TopLeft,
                             Origin = Anchor.TopLeft,
                             RelativePositionAxes = Axes.X,
                             RelativeSizeAxes = Axes.Both,
-                            Colour = PracticePalette.AccentStart.Opacity(0.18f),
                             Alpha = 0f,
+                            Children = new Drawable[]
+                            {
+                                selectionBandFill = new Box
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Colour = ColourInfo.GradientVertical(PracticePalette.AccentStart.Opacity(0.19f), PracticePalette.AccentStart.Opacity(0.05f)),
+                                },
+                                new Box
+                                {
+                                    Anchor = Anchor.TopLeft,
+                                    Origin = Anchor.TopLeft,
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 1.5f,
+                                    Colour = ColourInfo.GradientHorizontal(PracticePalette.AccentStart.Opacity(0.85f), PracticePalette.AccentEnd.Opacity(0.85f)),
+                                },
+                                new Box
+                                {
+                                    Anchor = Anchor.BottomLeft,
+                                    Origin = Anchor.BottomLeft,
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 1f,
+                                    Colour = ColourInfo.GradientHorizontal(PracticePalette.AccentStart.Opacity(0.35f), PracticePalette.AccentEnd.Opacity(0.35f)),
+                                },
+                            },
                         },
                         startHandle = new PracticeRangeHandle(PracticePalette.AccentStart)
                         {
@@ -1201,19 +1229,19 @@ namespace osu.Game.Screens.Select
                     startHandle.SetInteractionState(zone == HoverZone.StartHandle, false);
                     endHandle.SetInteractionState(zone == HoverZone.EndHandle, false);
 
-                    selectionBand.FadeColour(
+                    selectionBandFill.FadeColour(
                         zone == HoverZone.InsideSelection
-                            ? PracticePalette.AccentStart.Opacity(0.26f)
-                            : PracticePalette.AccentStart.Opacity(0.18f),
-                        120, Easing.OutQuint);
+                            ? ColourInfo.GradientVertical(PracticePalette.AccentStart.Opacity(0.28f), PracticePalette.AccentStart.Opacity(0.08f))
+                            : ColourInfo.GradientVertical(PracticePalette.AccentStart.Opacity(0.19f), PracticePalette.AccentStart.Opacity(0.05f)),
+                        140, Easing.OutQuint);
 
-                    reopenPill.ScaleTo(zone == HoverZone.InsideSelection ? 1.14f : 1.0f, 300, Easing.OutElasticHalf);
-                    reopenPill.BorderColour = zone == HoverZone.InsideSelection
+                    reopenPill.ScaleTo(localX.HasValue ? 1.12f : 1.0f, 300, Easing.OutElasticHalf);
+                    reopenPill.BorderColour = localX.HasValue
                         ? Color4.White.Opacity(0.90f)
                         : PracticePalette.AccentStart.Opacity(0.55f);
 
-                    // Hovering over the selected range or either grab handle smoothly re-opens the Practice popover automatically.
-                    if (zone != HoverZone.None && !isPopoverOpen && dragMode == DragMode.None && songSelect?.CanPractice == true)
+                    // Hovering ANYWHERE over the strain graph smoothly re-opens the Practice popover when a selection exists.
+                    if (localX.HasValue && hasSelection && practiceConfig != null && !isPopoverOpen && dragMode == DragMode.None && songSelect?.CanPractice == true)
                     {
                         if (zone == HoverZone.StartHandle)
                             lastInteractedViewMode = PracticePreviewViewMode.Start;
@@ -1230,10 +1258,10 @@ namespace osu.Game.Screens.Select
                                     return;
 
                                 this.ShowPopover();
-                            }, 130);
+                            }, 120);
                         }
                     }
-                    else if (zone == HoverZone.None)
+                    else if (!localX.HasValue)
                     {
                         hoverReopenDelegate?.Cancel();
                         hoverReopenDelegate = null;

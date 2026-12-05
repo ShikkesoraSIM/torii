@@ -29,6 +29,16 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace osu.Game.Graphics.Cursor
 {
+    /// <summary>
+    /// Implemented by precision UI drawables (strain graph scrubbers, practice preview, skin layout editor)
+    /// so <see cref="MenuCursorContainer"/> temporarily dims the skin/gameplay cursor to 5% opacity
+    /// and reveals the crisp default pointer cursor for pixel-accurate interaction.
+    /// </summary>
+    public interface IRequiresPrecisionCursor
+    {
+        bool RequiresPrecisionCursor => true;
+    }
+
     public partial class MenuCursorContainer : CursorContainer
     {
         private readonly IBindable<bool> screenshotCursorVisibility = new Bindable<bool>(true);
@@ -211,7 +221,7 @@ namespace osu.Game.Graphics.Cursor
                 {
                     equipped.RelativeSizeAxes = Axes.Both;
                     equipped.Depth = 1;
-                    equipped.Alpha = visible ? 1 : 0;
+                    equipped.Alpha = visible ? (isPrecisionCursorActive ? 0.05f : 1f) : 0;
                     Add(cosmeticTrail = equipped);
                     return;
                 }
@@ -237,7 +247,7 @@ namespace osu.Game.Graphics.Cursor
             {
                 RelativeSizeAxes = Axes.Both,
                 Depth = 1,
-                Alpha = visible ? 1 : 0,
+                Alpha = visible ? (isPrecisionCursorActive ? 0.05f : 1f) : 0,
             });
         }
 
@@ -307,6 +317,35 @@ namespace osu.Game.Graphics.Cursor
 
             bool showRightClickHint = visible && !activeCursor.UsesGameplayCursor && hasRightClickAction();
             activeCursor.SetRightClickHint(showRightClickHint);
+
+            bool precisionActive = visible && activeCursor.UsesGameplayCursor && hasPrecisionCursorTarget();
+            if (precisionActive != isPrecisionCursorActive)
+            {
+                isPrecisionCursorActive = precisionActive;
+                activeCursor.SetPrecisionMode(precisionActive);
+                float trailAlpha = precisionActive ? 0.05f : 1f;
+                cursorTrail?.FadeTo(trailAlpha, 120, Easing.OutQuint);
+                cosmeticTrail?.FadeTo(trailAlpha, 120, Easing.OutQuint);
+            }
+        }
+
+        private bool isPrecisionCursorActive;
+
+        private bool hasPrecisionCursorTarget()
+        {
+            if (inputManager == null)
+                return false;
+
+            if (inputManager.DraggedDrawable is IRequiresPrecisionCursor dragged && dragged.RequiresPrecisionCursor)
+                return true;
+
+            foreach (var d in inputManager.HoveredDrawables)
+            {
+                if (d is IRequiresPrecisionCursor target && target.RequiresPrecisionCursor)
+                    return true;
+            }
+
+            return false;
         }
 
         private bool hasRightClickAction()
@@ -471,8 +510,9 @@ namespace osu.Game.Graphics.Cursor
             // via Add(...), not inside activeCursor — stays at Alpha=1 and
             // keeps drawing over the playfield cursor. That's the
             // "gameplay cursor looks weird, something covering it" bug.
-            cursorTrail?.FadeTo(1, 250, Easing.OutQuint);
-            cosmeticTrail?.FadeTo(1, 250, Easing.OutQuint);
+            float targetTrailAlpha = isPrecisionCursorActive ? 0.05f : 1f;
+            cursorTrail?.FadeTo(targetTrailAlpha, 250, Easing.OutQuint);
+            cosmeticTrail?.FadeTo(targetTrailAlpha, 250, Easing.OutQuint);
 
             if (dragRotationState == DragRotationState.NotDragging)
                 activeCursor.RotateTo(0, 400, Easing.OutQuint);
@@ -510,6 +550,8 @@ namespace osu.Game.Graphics.Cursor
         {
             private Container cursorContainer = null!;
             private SkinnableGameplayCursor? gameplayCursor;
+            private Container? precisionPointerOverlay;
+            private bool precisionModeActive;
             private Container? rightClickIndicator;
             private bool rightClickHintVisible;
 
@@ -576,6 +618,8 @@ namespace osu.Game.Graphics.Cursor
                 {
                     if (menuCursorStyle.Value == MenuCursorStyle.LazerDefault && cursorContainer != null!)
                         cursorContainer.Scale = new Vector2(scale.NewValue * base_scale);
+                    if (precisionPointerOverlay != null && precisionModeActive)
+                        precisionPointerOverlay.Scale = new Vector2(scale.NewValue * base_scale);
                 }, true);
             }
 
@@ -584,14 +628,60 @@ namespace osu.Game.Graphics.Cursor
             /// when the cursor is in gameplay mode — performs the same
             /// scale-up Expand the in-game cursor uses for click feel.
             /// </summary>
-            public void Expand() => gameplayCursor?.Expand();
+            public void Expand()
+            {
+                if (precisionModeActive && precisionPointerOverlay != null)
+                {
+                    float targetScale = menuCursorScale.Value * base_scale;
+                    precisionPointerOverlay.ScaleTo(targetScale * 0.90f, 180, Easing.OutQuint);
+                    return;
+                }
+
+                gameplayCursor?.Expand();
+            }
 
             /// <summary>
             /// Forwarded by <see cref="MenuCursorContainer.OnMouseUp"/>
             /// when the cursor is in gameplay mode — releases the
             /// Expand state.
             /// </summary>
-            public void Contract() => gameplayCursor?.Contract();
+            public void Contract()
+            {
+                if (precisionModeActive && precisionPointerOverlay != null)
+                {
+                    float targetScale = menuCursorScale.Value * base_scale;
+                    precisionPointerOverlay.ScaleTo(targetScale, 320, Easing.OutElasticHalf);
+                }
+
+                gameplayCursor?.Contract();
+            }
+
+            public void SetPrecisionMode(bool active)
+            {
+                if (precisionModeActive == active)
+                    return;
+
+                precisionModeActive = active;
+
+                if (gameplayCursor == null || precisionPointerOverlay == null)
+                    return;
+
+                float targetScale = menuCursorScale.Value * base_scale;
+
+                if (active)
+                {
+                    gameplayCursor.FadeTo(0.05f, 120, Easing.OutQuint);
+                    precisionPointerOverlay.ScaleTo(targetScale * 0.82f)
+                                           .ScaleTo(targetScale, 240, Easing.OutBack)
+                                           .FadeIn(110, Easing.OutQuint);
+                }
+                else
+                {
+                    gameplayCursor.FadeTo(1f, 150, Easing.OutQuint);
+                    precisionPointerOverlay.FadeOut(120, Easing.OutQuint)
+                                           .ScaleTo(targetScale * 0.82f, 120, Easing.OutQuint);
+                }
+            }
 
             public void SetRightClickHint(bool available)
             {
@@ -622,6 +712,8 @@ namespace osu.Game.Graphics.Cursor
                 // unchanged.
                 Clear();
                 gameplayCursor = null;
+                precisionPointerOverlay = null;
+                precisionModeActive = false;
                 rightClickIndicator = null;
                 rightClickHintVisible = false;
 
@@ -689,6 +781,20 @@ namespace osu.Game.Graphics.Cursor
                                     Colour = colour.Pink,
                                     Alpha = 0,
                                 },
+                            },
+                        },
+                        // Crisp default pointer cursor overlaid at exact click point (Anchor.Centre -> Origin.TopLeft)
+                        // whenever hovering/dragging precision UI (strain graph, practice preview, skin layout editor).
+                        precisionPointerOverlay = new Container
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.TopLeft,
+                            AutoSizeAxes = Axes.Both,
+                            Alpha = 0,
+                            Scale = new Vector2(menuCursorScale.Value * base_scale),
+                            Child = new Sprite
+                            {
+                                Texture = textures.Get(@"Cursor/menu-cursor"),
                             },
                         },
                     };
