@@ -9,6 +9,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
 using osu.Game.Graphics;
@@ -332,8 +333,31 @@ namespace osu.Game.Screens.Play.Practice
 
         private Box bg = null!;
         private OsuSpriteText text = null!;
+        private SpriteIcon? iconSprite;
         private Color4 accent;
         private bool highlighted;
+        private IconUsage? icon;
+
+        public IconUsage? Icon
+        {
+            get => icon;
+            set
+            {
+                icon = value;
+                if (IsLoaded && iconSprite != null)
+                {
+                    if (value.HasValue)
+                    {
+                        iconSprite.Icon = value.Value;
+                        iconSprite.Alpha = 1f;
+                    }
+                    else
+                    {
+                        iconSprite.Alpha = 0f;
+                    }
+                }
+            }
+        }
 
         public Color4 Accent
         {
@@ -374,10 +398,11 @@ namespace osu.Game.Screens.Play.Practice
             }
         }
 
-        public PracticeMiniButton(string label, Color4? accent = null, float height = 24f, float fontSize = 11.5f, float horizontalPadding = 7f)
+        public PracticeMiniButton(string label, Color4? accent = null, float height = 24f, float fontSize = 11.5f, float horizontalPadding = 7f, IconUsage? icon = null)
         {
             this.label = label;
             this.accent = accent ?? PracticePalette.AccentStart;
+            this.icon = icon;
 
             AutoSizeAxes = Axes.X;
             Height = height;
@@ -395,18 +420,54 @@ namespace osu.Game.Screens.Play.Practice
         [BackgroundDependencyLoader]
         private void load()
         {
-            Children = new Drawable[]
+            if (icon.HasValue)
             {
-                bg = new Box { RelativeSizeAxes = Axes.Both },
-                text = new OsuSpriteText
+                Children = new Drawable[]
                 {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    Text = label,
-                    Font = OsuFont.Default.With(size: fontSize, weight: FontWeight.SemiBold),
-                    Margin = new MarginPadding { Horizontal = horizontalPadding },
-                },
-            };
+                    bg = new Box { RelativeSizeAxes = Axes.Both },
+                    new FillFlowContainer
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                        AutoSizeAxes = Axes.Both,
+                        Direction = FillDirection.Horizontal,
+                        Spacing = new Vector2(5f, 0),
+                        Margin = new MarginPadding { Horizontal = horizontalPadding },
+                        Children = new Drawable[]
+                        {
+                            iconSprite = new SpriteIcon
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                Size = new Vector2(fontSize - 1.5f),
+                                Icon = icon.Value,
+                            },
+                            text = new OsuSpriteText
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                Text = label,
+                                Font = OsuFont.Default.With(size: fontSize, weight: FontWeight.SemiBold),
+                            },
+                        },
+                    },
+                };
+            }
+            else
+            {
+                Children = new Drawable[]
+                {
+                    bg = new Box { RelativeSizeAxes = Axes.Both },
+                    text = new OsuSpriteText
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                        Text = label,
+                        Font = OsuFont.Default.With(size: fontSize, weight: FontWeight.SemiBold),
+                        Margin = new MarginPadding { Horizontal = horizontalPadding },
+                    },
+                };
+            }
         }
 
         protected override void LoadComplete()
@@ -452,12 +513,162 @@ namespace osu.Game.Screens.Play.Practice
                 BorderColour = accent.Lighten(0.15f);
                 bg.FadeColour(IsHovered ? accent.Lighten(0.10f) : accent.Opacity(0.88f), dur, Easing.OutQuint);
                 text.FadeColour(new Color4(10, 12, 18, 255), dur, Easing.OutQuint);
+                iconSprite?.FadeColour(new Color4(10, 12, 18, 255), dur, Easing.OutQuint);
             }
             else
             {
                 BorderColour = IsHovered ? accent.Opacity(0.55f) : PracticePalette.BorderSubtle;
                 bg.FadeColour(IsHovered ? PracticePalette.SurfaceHover : PracticePalette.SurfaceElevated, dur, Easing.OutQuint);
                 text.FadeColour(IsHovered ? Color4.White : PracticePalette.TextPrimary, dur, Easing.OutQuint);
+                iconSprite?.FadeColour(IsHovered ? accent.Lighten(0.15f) : accent, dur, Easing.OutQuint);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sleek Apple-style paired icon capsule ([ &lt; | &gt; ]) using crisp FontAwesome chevrons to step Start/End by 1 note.
+    /// </summary>
+    internal partial class PracticeNoteStepper : CompositeDrawable
+    {
+        private readonly StepButton prevButton;
+        private readonly StepButton nextButton;
+        private Color4 accent;
+
+        public Color4 Accent
+        {
+            get => accent;
+            set
+            {
+                if (accent == value)
+                    return;
+
+                accent = value;
+                prevButton.Accent = value;
+                nextButton.Accent = value;
+                BorderColour = value.Opacity(0.32f);
+            }
+        }
+
+        public PracticeNoteStepper(Color4 accent, Action onPrev, Action onNext)
+        {
+            this.accent = accent;
+
+            AutoSizeAxes = Axes.X;
+            Height = 24f;
+            Masking = true;
+            CornerRadius = 6f;
+            BorderThickness = 1f;
+            BorderColour = accent.Opacity(0.32f);
+
+            InternalChildren = new Drawable[]
+            {
+                new Box
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Colour = PracticePalette.SurfaceElevated,
+                },
+                new FillFlowContainer
+                {
+                    AutoSizeAxes = Axes.X,
+                    RelativeSizeAxes = Axes.Y,
+                    Direction = FillDirection.Horizontal,
+                    Children = new Drawable[]
+                    {
+                        prevButton = new StepButton(FontAwesome.Solid.ChevronLeft, accent, "Previous note (or scroll wheel)", onPrev),
+                        new Box
+                        {
+                            Anchor = Anchor.CentreLeft,
+                            Origin = Anchor.CentreLeft,
+                            Width = 1f,
+                            Height = 12f,
+                            Colour = Color4.White.Opacity(0.12f),
+                        },
+                        nextButton = new StepButton(FontAwesome.Solid.ChevronRight, accent, "Next note (or scroll wheel)", onNext),
+                    },
+                },
+            };
+        }
+
+        private partial class StepButton : OsuClickableContainer, IHasTooltip
+        {
+            public LocalisableString TooltipText { get; }
+
+            private readonly IconUsage iconUsage;
+            private Box hoverBg = null!;
+            private SpriteIcon icon = null!;
+            private Color4 accent;
+
+            public Color4 Accent
+            {
+                get => accent;
+                set
+                {
+                    accent = value;
+                    if (IsLoaded)
+                        icon.FadeColour(IsHovered ? Color4.White : accent.Lighten(0.12f), 120, Easing.OutQuint);
+                }
+            }
+
+            public StepButton(IconUsage iconUsage, Color4 accent, string tooltip, Action onClick)
+            {
+                this.iconUsage = iconUsage;
+                this.accent = accent;
+                TooltipText = tooltip;
+
+                Width = 30f;
+                RelativeSizeAxes = Axes.Y;
+                Action = onClick;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load()
+            {
+                Children = new Drawable[]
+                {
+                    hoverBg = new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Colour = accent.Opacity(0.22f),
+                        Alpha = 0f,
+                    },
+                    icon = new SpriteIcon
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                        Size = new Vector2(9.5f),
+                        Icon = iconUsage,
+                        Colour = accent.Lighten(0.12f),
+                    },
+                };
+            }
+
+            protected override bool OnHover(HoverEvent e)
+            {
+                hoverBg.FadeColour(accent.Opacity(0.24f), 100).FadeIn(110, Easing.OutQuint);
+                icon.FadeColour(Color4.White, 100, Easing.OutQuint);
+                icon.ScaleTo(1.22f, 260, Easing.OutElasticHalf);
+                return base.OnHover(e);
+            }
+
+            protected override void OnHoverLost(HoverLostEvent e)
+            {
+                hoverBg.FadeOut(140, Easing.OutQuint);
+                icon.FadeColour(accent.Lighten(0.12f), 140, Easing.OutQuint);
+                icon.ScaleTo(1f, 280, Easing.OutElasticHalf);
+                base.OnHoverLost(e);
+            }
+
+            protected override bool OnMouseDown(MouseDownEvent e)
+            {
+                float kick = iconUsage.Equals(FontAwesome.Solid.ChevronLeft) ? -2f : 2f;
+                icon.MoveToX(kick, 60, Easing.OutQuint).ScaleTo(0.88f, 60, Easing.OutQuint);
+                return base.OnMouseDown(e);
+            }
+
+            protected override void OnMouseUp(MouseUpEvent e)
+            {
+                icon.MoveToX(0f, 300, Easing.OutElasticHalf).ScaleTo(IsHovered ? 1.22f : 1f, 320, Easing.OutElasticHalf);
+                base.OnMouseUp(e);
             }
         }
     }

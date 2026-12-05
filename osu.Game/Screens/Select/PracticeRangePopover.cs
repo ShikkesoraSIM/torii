@@ -7,6 +7,7 @@ using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
@@ -45,8 +46,7 @@ namespace osu.Game.Screens.Select
 
         private PracticePlayfieldPreview playfieldPreview = null!;
         private PracticeMiniButton playPreviewButton = null!;
-        private PracticeMiniButton prevNoteButton = null!;
-        private PracticeMiniButton nextNoteButton = null!;
+        private PracticeNoteStepper noteStepper = null!;
 
         private OsuSpriteText summaryText = null!;
         private PracticeEdgeCard startCard = null!;
@@ -124,33 +124,20 @@ namespace osu.Game.Screens.Select
                                 Height = 24f,
                                 Children = new Drawable[]
                                 {
-                                    playPreviewButton = new PracticeMiniButton("Preview", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
+                                    playPreviewButton = new PracticeMiniButton("Preview", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 9f, icon: FontAwesome.Solid.Play)
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
                                         TooltipText = "Play a live audio & visual preview of this edge",
                                         Action = () => playfieldPreview.TogglePreviewPlayback(),
                                     },
-                                    new FillFlowContainer
+                                    noteStepper = new PracticeNoteStepper(
+                                        PracticePalette.AccentStart,
+                                        () => stepActiveEdgeObject(-1),
+                                        () => stepActiveEdgeObject(1))
                                     {
                                         Anchor = Anchor.CentreRight,
                                         Origin = Anchor.CentreRight,
-                                        AutoSizeAxes = Axes.Both,
-                                        Direction = FillDirection.Horizontal,
-                                        Spacing = new Vector2(4f, 0),
-                                        Children = new Drawable[]
-                                        {
-                                            prevNoteButton = new PracticeMiniButton("< Prev", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 7f)
-                                            {
-                                                TooltipText = "Step active edge back 1 note (or scroll wheel)",
-                                                Action = () => stepActiveEdgeObject(-1),
-                                            },
-                                            nextNoteButton = new PracticeMiniButton("Next >", PracticePalette.AccentStart, height: 24f, fontSize: 10.5f, horizontalPadding: 7f)
-                                            {
-                                                TooltipText = "Step active edge forward 1 note (or scroll wheel)",
-                                                Action = () => stepActiveEdgeObject(1),
-                                            },
-                                        },
                                     },
                                 },
                             },
@@ -405,6 +392,7 @@ namespace osu.Game.Screens.Select
                 return;
 
             playPreviewButton.Label = playing ? "Stop" : "Preview";
+            playPreviewButton.Icon = playing ? FontAwesome.Solid.Stop : FontAwesome.Solid.Play;
             playPreviewButton.Highlighted = playing;
         }
 
@@ -456,8 +444,7 @@ namespace osu.Game.Screens.Select
 
             Body.BorderColour = viewAccent.Opacity(0.48f);
             playPreviewButton.Accent = viewAccent;
-            prevNoteButton.Accent = viewAccent;
-            nextNoteButton.Accent = viewAccent;
+            noteStepper.Accent = viewAccent;
             startCard.Active = isStartView;
             endCard.Active = !isStartView;
             startCard.TimeText = PracticeSectionConfig.FormatTime(config.StartTime, showTenths: true);

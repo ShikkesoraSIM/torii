@@ -17,6 +17,7 @@ using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Overlays;
 using osu.Game.Rulesets.Objects;
@@ -37,7 +38,7 @@ namespace osu.Game.Screens.Play.Practice
     /// click-to-snap on any circle, scroll-to-step, accurate curved slider rendering without followpoints,
     /// and live animated + audio playback preview of the selected section.
     /// </summary>
-    public partial class PracticePlayfieldPreview : CompositeDrawable
+    public partial class PracticePlayfieldPreview : CompositeDrawable, IRequiresPrecisionCursor
     {
         private const float playfield_width = 512f;
         private const float playfield_height = 384f;

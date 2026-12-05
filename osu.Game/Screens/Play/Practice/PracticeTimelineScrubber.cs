@@ -17,6 +17,7 @@ using osu.Framework.Input.Events;
 using osu.Framework.Layout;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Difficulty;
@@ -31,7 +32,7 @@ namespace osu.Game.Screens.Play.Practice
     /// Interactive mini strain-graph timeline scrubber for Torii Practice Mode.
     /// Supports dragging the Start handle, dragging the End handle, or sweeping a new range directly across the graph.
     /// </summary>
-    public partial class PracticeTimelineScrubber : CompositeDrawable
+    public partial class PracticeTimelineScrubber : CompositeDrawable, IRequiresPrecisionCursor
     {
         private const int bucket_count = 64;
         private const float path_radius = 1.15f;
@@ -51,7 +52,7 @@ namespace osu.Game.Screens.Play.Practice
 
         private Box leftCurtain = null!;
         private Box rightCurtain = null!;
-        private Box selectionBand = null!;
+        private Container selectionBand = null!;
         private PracticeRangeHandle startHandle = null!;
         private PracticeRangeHandle endHandle = null!;
         private Box playheadLine = null!;
@@ -128,14 +129,14 @@ namespace osu.Game.Screens.Play.Practice
                     Colour = PracticePalette.AccentStart.Lighten(0.20f),
                     Alpha = 0f,
                 },
-                // Dimmed curtains outside [selectedStart, selectedEnd]
+                // Smooth feathered vignette curtains outside [selectedStart, selectedEnd]
                 leftCurtain = new Box
                 {
                     Anchor = Anchor.TopLeft,
                     Origin = Anchor.TopLeft,
                     RelativeSizeAxes = Axes.Both,
                     Width = 0f,
-                    Colour = Color4.Black.Opacity(0.58f),
+                    Colour = ColourInfo.GradientHorizontal(Color4.Black.Opacity(0.50f), Color4.Black.Opacity(0.14f)),
                 },
                 rightCurtain = new Box
                 {
@@ -143,15 +144,30 @@ namespace osu.Game.Screens.Play.Practice
                     Origin = Anchor.TopRight,
                     RelativeSizeAxes = Axes.Both,
                     Width = 0f,
-                    Colour = Color4.Black.Opacity(0.58f),
+                    Colour = ColourInfo.GradientHorizontal(Color4.Black.Opacity(0.14f), Color4.Black.Opacity(0.50f)),
                 },
-                selectionBand = new Box
+                selectionBand = new Container
                 {
                     Anchor = Anchor.TopLeft,
                     Origin = Anchor.TopLeft,
                     RelativePositionAxes = Axes.X,
                     RelativeSizeAxes = Axes.Both,
-                    Colour = PracticePalette.AccentStart.Opacity(0.16f),
+                    Children = new Drawable[]
+                    {
+                        new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = ColourInfo.GradientVertical(PracticePalette.AccentStart.Opacity(0.19f), PracticePalette.AccentStart.Opacity(0.05f)),
+                        },
+                        new Box
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopLeft,
+                            RelativeSizeAxes = Axes.X,
+                            Height = 1.5f,
+                            Colour = ColourInfo.GradientHorizontal(PracticePalette.AccentStart.Opacity(0.85f), PracticePalette.AccentEnd.Opacity(0.85f)),
+                        },
+                    },
                 },
                 playheadLine = new Box
                 {
