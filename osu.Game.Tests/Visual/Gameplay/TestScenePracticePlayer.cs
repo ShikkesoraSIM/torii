@@ -3,19 +3,29 @@
 
 using System.Linq;
 using NUnit.Framework;
+using osu.Framework.Allocation;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Testing;
+using osu.Game.Replays;
 using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Osu.Replays;
+using osu.Game.Scoring;
+using osu.Game.Screens.Play;
 using osu.Game.Screens.Play.Practice;
+using osuTK;
 
 namespace osu.Game.Tests.Visual.Gameplay
 {
     [TestFixture]
     public partial class TestScenePracticePlayer : ScreenTestScene
     {
+        [Resolved]
+        private ReplayExtrasStore replayExtrasStore { get; set; } = null!;
+
         private PracticeSectionConfig activeConfig = null!;
         private PracticePlayerLoader loader = null!;
         private PracticePlayer? practicePlayer => Stack.CurrentScreen as PracticePlayer;
+        private ReplayPlayer? replayPlayer => Stack.CurrentScreen as ReplayPlayer;
 
         [Test]
         public void TestPracticePlayerLoadsPausesAndIsolatesSection()
@@ -31,7 +41,7 @@ namespace osu.Game.Tests.Visual.Gameplay
                     isolate: true,
                     loop: true);
                 activeConfig.PlaybackRate = 0.85;
-                activeConfig.AutoLeadInCount = 4;
+                activeConfig.AutoLeadInMs = PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS;
 
                 LoadScreen(loader = new PracticePlayerLoader(activeConfig));
             });
@@ -62,6 +72,78 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddStep("resume practice player", () => practicePlayer!.Resume());
             AddUntilStep("pause overlay hidden", () =>
                 practicePlayer!.ChildrenOfType<PracticePauseOverlay>().FirstOrDefault()?.State.Value == Visibility.Hidden);
+
+            AddStep("exit cleanly", () => Stack.Exit());
+        }
+
+        [Test]
+        public void TestPracticeReplayIsolatesSectionAndStartsAtSavedTimestamp()
+        {
+            const string testHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            PracticeSectionConfig replayCfg = null!;
+
+            AddStep("prepare practice replay metadata and push ReplayPlayer", () =>
+            {
+                Ruleset.Value = new OsuRuleset().RulesetInfo;
+                Beatmap.Value = CreateWorkingBeatmap(Ruleset.Value);
+
+                replayCfg = PracticeSectionConfig.CreateFromBeatmap(
+                    Beatmap.Value.Beatmap,
+                    startTime: 6000,
+                    endTime: 14000,
+                    isolate: true,
+                    loop: false);
+                replayCfg.AutoLeadInMs = PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS;
+
+                var previewBeatmap = Beatmap.Value.GetPlayableBeatmap(Ruleset.Value);
+                var slice = PracticeSectionFilter.Apply(previewBeatmap, replayCfg);
+                double effectiveStart = slice.FirstObjectTime - replayCfg.LeadInMs;
+
+                replayExtrasStore.Write(
+                    testHash,
+                    ReplayExtrasType.PracticeSession,
+                    PracticeReplayMetadata.From(replayCfg, slice, effectiveStart).ToBytes());
+
+                var score = new Score
+                {
+                    ScoreInfo = new ScoreInfo(Beatmap.Value.BeatmapInfo, Ruleset.Value)
+                    {
+                        Hash = testHash,
+                        Rank = ScoreRank.P,
+                    },
+                    Replay = new Replay
+                    {
+                        Frames =
+                        {
+                            new OsuReplayFrame(effectiveStart, new Vector2(256, 192)),
+                            new OsuReplayFrame(14000, new Vector2(256, 192)),
+                        },
+                    },
+                };
+
+                LoadScreen(new ReplayPlayer(score));
+            });
+
+            AddUntilStep("replay player entered and running", () =>
+                replayPlayer != null
+                && replayPlayer.LoadedBeatmapSuccessfully
+                && replayPlayer.ChildrenOfType<GameplayClockContainer>().FirstOrDefault()?.IsRunning == true);
+
+            AddAssert("replay beatmap is strictly isolated to practiced section", () =>
+            {
+                var objects = replayPlayer!.GameplayState.Beatmap.HitObjects;
+                return objects.Count > 0
+                    && objects.All(h => h.StartTime >= replayCfg.StartTime && h.StartTime <= replayCfg.EndTime);
+            });
+
+            AddAssert("replay clock jumped directly to saved practice start timestamp", () =>
+            {
+                var clock = replayPlayer!.ChildrenOfType<GameplayClockContainer>().First();
+                return clock.CurrentTime >= replayCfg.StartTime - replayCfg.LeadInMs - 500;
+            });
+
+            AddAssert("practice replay HUD badge and countdown overlay loaded", () =>
+                replayPlayer!.ChildrenOfType<PracticeCountdownOverlay>().Any(c => c.IsLoaded));
 
             AddStep("exit cleanly", () => Stack.Exit());
         }

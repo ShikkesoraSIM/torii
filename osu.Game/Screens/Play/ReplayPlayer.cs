@@ -25,6 +25,7 @@ using osu.Game.Input.Bindings;
 using osu.Game.Online;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play.HUD;
 using osu.Game.Screens.Play.Leaderboards;
@@ -45,14 +46,14 @@ namespace osu.Game.Screens.Play
         private readonly Func<IBeatmap, IReadOnlyList<Mod>, Score> createScore;
         private readonly Score? initialReplayScore;
 
-        [Resolved(CanBeNull = true)]
-        private ReplayExtrasStore? replayExtrasStore { get; set; }
-
+        private PracticeReplayMetadata? practiceReplayMeta;
         private PracticeSectionConfig? practiceReplayConfig;
         private PracticeSliceSummary practiceReplaySlice;
         private BindableDouble? practiceTempoAdjustment;
         private HashSet<HitObject> practiceWarmupObjects = new HashSet<HitObject>();
+        private readonly HashSet<DrawableHitObject> practiceDimmedWarmupDrawables = new HashSet<DrawableHitObject>();
         private double practiceManualStartTime;
+        private PracticeCountdownOverlay? practiceCountdownOverlay;
 
         [Cached(typeof(IGameplayLeaderboardProvider))]
         private readonly SoloGameplayLeaderboardProvider leaderboardProvider = new SoloGameplayLeaderboardProvider();
@@ -75,6 +76,9 @@ namespace osu.Game.Screens.Play
 
         protected override bool CheckModsAllowFailure()
         {
+            if (practiceReplayConfig?.NoFail == true)
+                return false;
+
             // autoplay should be able to fail if the beatmap is not humanly beatable
             if (isAutoplayPlayback)
                 return base.CheckModsAllowFailure();
@@ -192,9 +196,10 @@ namespace osu.Game.Screens.Play
             {
                 practiceWarmupObjects = PracticeWarmupHelper.CollectWarmupObjects(
                     GameplayState.Beatmap,
-                    practiceReplayConfig.AutoLeadInCount,
+                    practiceReplayConfig.AutoLeadInMs,
+                    practiceReplayConfig.LegacyAutoLeadInCount,
                     out practiceManualStartTime,
-                    out _);
+                    out int actualAutoCount);
 
                 HUDOverlay.Add(new PracticeHudBadge(practiceReplayConfig, practiceReplaySlice, isReplay: true)
                 {
@@ -202,6 +207,16 @@ namespace osu.Game.Screens.Play
                     Origin = Anchor.TopCentre,
                     Margin = new MarginPadding { Top = 14f },
                     Depth = -100,
+                });
+
+                double beatLength = GameplayState.Beatmap.ControlPointInfo.TimingPointAt(practiceManualStartTime).BeatLength;
+                HUDOverlay.Add(practiceCountdownOverlay = new PracticeCountdownOverlay(
+                    practiceManualStartTime,
+                    beatLength,
+                    practiceReplayConfig.AutoLeadInMs,
+                    actualAutoCount)
+                {
+                    Depth = -95,
                 });
             }
 
@@ -235,14 +250,29 @@ namespace osu.Game.Screens.Play
                 return null;
 
             string? hash = initialReplayScore?.ScoreInfo.Hash;
-            if (!string.IsNullOrEmpty(hash) && replayExtrasStore != null)
+            if (!string.IsNullOrEmpty(hash) && ReplayExtrasStore != null)
             {
-                var meta = PracticeReplayMetadata.TryFromBytes(replayExtrasStore.Read(hash, ReplayExtrasType.PracticeSession));
+                var meta = PracticeReplayMetadata.TryFromBytes(ReplayExtrasStore.Read(hash, ReplayExtrasType.PracticeSession));
                 if (meta != null)
                 {
+                    practiceReplayMeta = meta;
                     practiceReplayConfig = meta.ToSectionConfig();
                     practiceReplaySlice = PracticeSectionFilter.Apply(playable, practiceReplayConfig);
                 }
+            }
+
+            // Fallback for older Rank P practice replays saved without a sidecar: infer section from replay frame span.
+            if (practiceReplayConfig == null && initialReplayScore?.ScoreInfo.Rank == ScoreRank.P && initialReplayScore.Replay?.Frames.Count > 0)
+            {
+                double firstFrame = initialReplayScore.Replay.Frames[0].Time;
+                double lastFrame = initialReplayScore.Replay.Frames[^1].Time;
+                practiceReplayConfig = PracticeSectionConfig.CreateFromBeatmap(
+                    playable,
+                    startTime: Math.Max(0, firstFrame),
+                    endTime: Math.Max(firstFrame + PracticeSectionConfig.MIN_SECTION_MS, lastFrame + 500.0),
+                    isolate: true,
+                    loop: false);
+                practiceReplaySlice = PracticeSectionFilter.Apply(playable, practiceReplayConfig);
             }
 
             return playable;
@@ -252,6 +282,9 @@ namespace osu.Game.Screens.Play
         {
             if (practiceReplayConfig == null)
                 return 0;
+
+            if (practiceReplayMeta?.HasEffectiveStartTime == true && double.IsFinite(practiceReplayMeta.EffectiveStartTime))
+                return practiceReplayMeta.EffectiveStartTime;
 
             double rulesetLeadIn = DrawableRuleset != null
                 ? Math.Max(0, practiceReplaySlice.FirstObjectTime - DrawableRuleset.GameplayStartTime)
@@ -293,16 +326,20 @@ namespace osu.Game.Screens.Play
         {
             base.Update();
 
-            if (!LoadedBeatmapSuccessfully || practiceWarmupObjects.Count == 0 || !GameplayClockContainer.IsRunning)
+            if (!LoadedBeatmapSuccessfully || practiceReplayConfig == null)
                 return;
 
             double currentTime = GameplayClockContainer.CurrentTime;
-            if (currentTime <= practiceManualStartTime + 300.0)
+            practiceCountdownOverlay?.UpdateCountdown(currentTime);
+
+            if (practiceWarmupObjects.Count > 0 || practiceDimmedWarmupDrawables.Count > 0)
             {
-                PracticeWarmupHelper.ProcessWarmupAutoHits(
+                PracticeWarmupHelper.ApplyWarmupVisualsAndAutoHits(
                     DrawableRuleset.Playfield.HitObjectContainer.AliveObjects,
                     practiceWarmupObjects,
-                    currentTime);
+                    practiceDimmedWarmupDrawables,
+                    currentTime,
+                    applyAutoHits: GameplayClockContainer.IsRunning && currentTime <= practiceManualStartTime + 350.0);
             }
         }
 

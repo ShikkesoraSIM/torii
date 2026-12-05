@@ -243,7 +243,7 @@ namespace osu.Game.Screens.Play
         private IVRScene vrScene { get; set; }
 
         [Resolved(CanBeNull = true)]
-        private ReplayExtrasStore replayExtrasStore { get; set; }
+        protected ReplayExtrasStore ReplayExtrasStore { get; private set; }
 
         /// <summary>
         /// Torii: records what a play in VR saves along with its replay (see <see cref="VRReplayExtras"/>), or null outside VR.
@@ -399,7 +399,7 @@ namespace osu.Game.Screens.Play
             // Torii: outside VR, a replay of a play made in VR can be watched as the scene it was (the replay is taken off the screen
             // and put on the player's panel there, see VRReplayScene). In VR the player's hands are shown instead (VRReplayGhostHands).
             // (Not on phones and tablets: the camera is flown with a mouse and keyboard.)
-            if (vrTracking == null && !osu.Framework.RuntimeInfo.IsMobile && replayExtrasStore?.Has(Score.ScoreInfo, ReplayExtrasType.VRTracking) == true)
+            if (vrTracking == null && !osu.Framework.RuntimeInfo.IsMobile && ReplayExtrasStore?.Has(Score.ScoreInfo, ReplayExtrasType.VRTracking) == true)
             {
                 AddInternal(VRReplayScene = new VRReplayScene(Score.ScoreInfo.Hash, () =>
                 {

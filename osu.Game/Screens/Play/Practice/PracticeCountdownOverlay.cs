@@ -22,7 +22,8 @@ namespace osu.Game.Screens.Play.Practice
     {
         private readonly double manualStartTime;
         private readonly double stepMs;
-        private readonly int autoLeadInCount;
+        private readonly double autoLeadInMs;
+        private readonly int autoNoteCount;
 
         private OsuSpriteText numberText = null!;
         private Container subtitlePill = null!;
@@ -30,16 +31,25 @@ namespace osu.Game.Screens.Play.Practice
 
         private int lastStage = -1;
 
-        public PracticeCountdownOverlay(double manualStartTime, double beatLengthMs, int autoLeadInCount)
+        public PracticeCountdownOverlay(double manualStartTime, double beatLengthMs, double autoLeadInMs, int autoNoteCount)
         {
             this.manualStartTime = manualStartTime;
-            this.autoLeadInCount = autoLeadInCount;
+            this.autoLeadInMs = autoLeadInMs;
+            this.autoNoteCount = autoNoteCount;
 
-            // Clamp step to a comfortable rhythmic cadence even on very fast or very slow BPM maps.
-            double safeBeat = double.IsFinite(beatLengthMs) && beatLengthMs > 50 ? beatLengthMs : 450.0;
-            while (safeBeat < 320.0) safeBeat *= 2.0;
-            while (safeBeat > 650.0) safeBeat *= 0.5;
-            stepMs = safeBeat;
+            if (autoLeadInMs >= 1500.0 && autoNoteCount > 0)
+            {
+                // Time-based Auto 3s warmup: crisp 1-second steps counting 3 -> 2 -> 1 -> GO! directly into manual play.
+                stepMs = Math.Clamp(autoLeadInMs / 3.0, 500.0, 1200.0);
+            }
+            else
+            {
+                // Clamp step to a comfortable rhythmic cadence even on very fast or very slow BPM maps.
+                double safeBeat = double.IsFinite(beatLengthMs) && beatLengthMs > 50 ? beatLengthMs : 450.0;
+                while (safeBeat < 320.0) safeBeat *= 2.0;
+                while (safeBeat > 650.0) safeBeat *= 0.5;
+                stepMs = safeBeat;
+            }
 
             Anchor = Anchor.Centre;
             Origin = Anchor.Centre;
@@ -87,9 +97,11 @@ namespace osu.Game.Screens.Play.Practice
                             {
                                 Anchor = Anchor.Centre,
                                 Origin = Anchor.Centre,
-                                Text = autoLeadInCount > 0 ? $"AUTO WARMUP ({autoLeadInCount})" : "GET READY",
+                                Text = autoNoteCount > 0
+                                    ? (autoLeadInMs > 0 ? $"AUTO {autoLeadInMs / 1000.0:0.#}s" : $"AUTO WARMUP ({autoNoteCount})")
+                                    : "GET READY",
                                 Font = OsuFont.Default.With(size: 11f, weight: FontWeight.Bold),
-                                Colour = autoLeadInCount > 0 ? PracticePalette.AccentLoop : PracticePalette.AccentStart,
+                                Colour = autoNoteCount > 0 ? PracticePalette.AccentLoop : PracticePalette.AccentStart,
                                 Margin = new MarginPadding { Horizontal = 10f, Vertical = 3f },
                             },
                         },

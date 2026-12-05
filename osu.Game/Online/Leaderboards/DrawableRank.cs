@@ -111,7 +111,7 @@ namespace osu.Game.Online.Leaderboards
                     return Color4Extensions.FromHex(@"512525");
 
                 case ScoreRank.P:
-                    return ColourInfo.GradientVertical(Color4.White, Color4Extensions.FromHex(@"bae6fd"));
+                    return ColourInfo.GradientVertical(Color4.White, Color4Extensions.FromHex(@"ddd6fe"));
 
                 case ScoreRank.F:
                 default:

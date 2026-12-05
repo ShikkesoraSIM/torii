@@ -144,19 +144,21 @@ namespace osu.Game.Tests.NonVisual
                 StartTime = 35_000,
                 EndTime = 52_500,
                 IsolateSection = true,
-                AutoLeadInCount = 4,
+                AutoLeadInMs = 3000,
                 PlaybackRate = 0.85,
             };
             var summary = new PracticeSliceSummary(42, 400, 35_100, 52_400, 33_600, 52_400, false);
 
-            byte[] encoded = PracticeReplayMetadata.From(cfg, summary).ToBytes();
+            byte[] encoded = PracticeReplayMetadata.From(cfg, summary, 33_600).ToBytes();
             var decoded = PracticeReplayMetadata.TryFromBytes(encoded);
 
             Assert.That(decoded, Is.Not.Null);
             Assert.That(decoded!.StartTime, Is.EqualTo(35_000));
             Assert.That(decoded.EndTime, Is.EqualTo(52_500));
             Assert.That(decoded.IsolateSection, Is.True);
-            Assert.That(decoded.AutoLeadInCount, Is.EqualTo(4));
+            Assert.That(decoded.AutoLeadInMs, Is.EqualTo(3000));
+            Assert.That(decoded.HasEffectiveStartTime, Is.True);
+            Assert.That(decoded.EffectiveStartTime, Is.EqualTo(33_600));
             Assert.That(decoded.PlaybackRate, Is.EqualTo(0.85).Within(0.0001));
             Assert.That(decoded.KeptCount, Is.EqualTo(42));
         }

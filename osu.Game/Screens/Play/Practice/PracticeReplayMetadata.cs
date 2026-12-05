@@ -14,29 +14,35 @@ namespace osu.Game.Screens.Play.Practice
     /// </summary>
     public sealed class PracticeReplayMetadata
     {
-        public int Version { get; set; } = 1;
+        public int Version { get; set; } = 2;
         public double BeatmapStartTime { get; set; }
         public double BeatmapEndTime { get; set; }
         public double StartTime { get; set; }
         public double EndTime { get; set; }
         public bool IsolateSection { get; set; }
+        public double AutoLeadInMs { get; set; }
         public int AutoLeadInCount { get; set; }
         public double PlaybackRate { get; set; } = 1.0;
         public double LeadInMs { get; set; } = PracticeSectionConfig.DEFAULT_LEAD_IN_MS;
+        public double EffectiveStartTime { get; set; }
+        public bool HasEffectiveStartTime { get; set; }
         public int KeptCount { get; set; }
         public int TotalCount { get; set; }
 
-        public static PracticeReplayMetadata From(PracticeSectionConfig config, PracticeSliceSummary summary) => new PracticeReplayMetadata
+        public static PracticeReplayMetadata From(PracticeSectionConfig config, PracticeSliceSummary summary, double effectiveStartTime) => new PracticeReplayMetadata
         {
-            Version = 1,
+            Version = 2,
             BeatmapStartTime = config.BeatmapStartTime,
             BeatmapEndTime = config.BeatmapEndTime,
             StartTime = config.StartTime,
             EndTime = config.EndTime,
             IsolateSection = config.IsolateSection,
-            AutoLeadInCount = config.AutoLeadInCount,
+            AutoLeadInMs = config.AutoLeadInMs,
+            AutoLeadInCount = config.LegacyAutoLeadInCount,
             PlaybackRate = config.PlaybackRate,
             LeadInMs = config.LeadInMs,
+            EffectiveStartTime = effectiveStartTime,
+            HasEffectiveStartTime = double.IsFinite(effectiveStartTime),
             KeptCount = summary.KeptCount,
             TotalCount = summary.TotalCount,
         };
@@ -54,7 +60,8 @@ namespace osu.Game.Screens.Play.Practice
                 NoFail = true,
                 PlaybackRate = PlaybackRate,
                 LeadInMs = LeadInMs,
-                AutoLeadInCount = AutoLeadInCount,
+                AutoLeadInMs = AutoLeadInMs,
+                LegacyAutoLeadInCount = AutoLeadInMs > 0 ? 0 : AutoLeadInCount,
             };
             cfg.ClampToBounds();
             return cfg;

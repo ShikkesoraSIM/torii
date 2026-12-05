@@ -592,8 +592,9 @@ namespace osu.Game.Screens.Select
                 private Box leftCurtain = null!;
                 private Box rightCurtain = null!;
                 private Box selectionBand = null!;
-                private Box startHandleLine = null!;
-                private Box endHandleLine = null!;
+                private PracticeRangeHandle startHandle = null!;
+                private PracticeRangeHandle endHandle = null!;
+                private Container reopenPill = null!;
                 private Box hoverLine = null!;
                 private Container hoverHintPill = null!;
                 private OsuSpriteText hoverHintText = null!;
@@ -697,25 +698,41 @@ namespace osu.Game.Screens.Select
                             Colour = PracticePalette.AccentStart.Opacity(0.18f),
                             Alpha = 0f,
                         },
-                        startHandleLine = new Box
+                        startHandle = new PracticeRangeHandle(PracticePalette.AccentStart)
                         {
-                            Anchor = Anchor.TopLeft,
-                            Origin = Anchor.TopCentre,
-                            RelativePositionAxes = Axes.X,
-                            RelativeSizeAxes = Axes.Y,
-                            Width = 2f,
-                            Colour = PracticePalette.AccentStart,
                             Alpha = 0f,
                         },
-                        endHandleLine = new Box
+                        endHandle = new PracticeRangeHandle(PracticePalette.AccentEnd)
                         {
-                            Anchor = Anchor.TopLeft,
-                            Origin = Anchor.TopCentre,
-                            RelativePositionAxes = Axes.X,
-                            RelativeSizeAxes = Axes.Y,
-                            Width = 2f,
-                            Colour = PracticePalette.AccentEnd,
                             Alpha = 0f,
+                        },
+                        reopenPill = new Container
+                        {
+                            Anchor = Anchor.BottomLeft,
+                            Origin = Anchor.BottomCentre,
+                            RelativePositionAxes = Axes.X,
+                            AutoSizeAxes = Axes.Both,
+                            Y = -2f,
+                            Masking = true,
+                            CornerRadius = 4f,
+                            BorderThickness = 1f,
+                            BorderColour = PracticePalette.AccentStart.Opacity(0.55f),
+                            Alpha = 0f,
+                            Children = new Drawable[]
+                            {
+                                new Box
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Colour = new Color4(12, 15, 24, 215),
+                                },
+                                new OsuSpriteText
+                                {
+                                    Text = "Practice",
+                                    Font = OsuFont.Default.With(size: 9.5f, weight: FontWeight.Bold),
+                                    Colour = PracticePalette.AccentStart.Lighten(0.18f),
+                                    Margin = new MarginPadding { Horizontal = 6f, Vertical = 1f },
+                                },
+                            },
                         },
                         playheadLine = new Box
                         {
@@ -1051,8 +1068,11 @@ namespace osu.Game.Screens.Select
                         leftCurtain.FadeOut(120);
                         rightCurtain.FadeOut(120);
                         selectionBand.FadeOut(120);
-                        startHandleLine.FadeOut(120);
-                        endHandleLine.FadeOut(120);
+                        startHandle.FadeOut(120);
+                        endHandle.FadeOut(120);
+                        reopenPill.FadeOut(120);
+                        startHandle.SetInteractionState(false, false);
+                        endHandle.SetInteractionState(false, false);
                         return;
                     }
 
@@ -1063,14 +1083,80 @@ namespace osu.Game.Screens.Select
                     rightCurtain.Width = Math.Max(0f, 1f - eFrac);
                     selectionBand.X = sFrac;
                     selectionBand.Width = Math.Max(0.003f, eFrac - sFrac);
-                    startHandleLine.X = sFrac;
-                    endHandleLine.X = eFrac;
+                    startHandle.X = sFrac;
+                    endHandle.X = eFrac;
+                    reopenPill.X = Math.Clamp((sFrac + eFrac) * 0.5f, 0.14f, 0.86f);
 
                     leftCurtain.FadeIn(100);
                     rightCurtain.FadeIn(100);
                     selectionBand.FadeIn(100);
-                    startHandleLine.FadeIn(100);
-                    endHandleLine.FadeIn(100);
+                    startHandle.FadeIn(100);
+                    endHandle.FadeIn(100);
+                    reopenPill.FadeTo(dragMode == DragMode.None ? 0.92f : 0f, 100);
+                }
+
+                private enum HoverZone
+                {
+                    None,
+                    StartHandle,
+                    EndHandle,
+                    InsideSelection,
+                }
+
+                private HoverZone getHoverZone(float localX)
+                {
+                    if (!hasSelection || practiceConfig == null || !hasValidTimeRange)
+                        return HoverZone.None;
+
+                    float startPx = timeToFrac(practiceConfig.StartTime) * DrawWidth;
+                    float endPx = timeToFrac(practiceConfig.EndTime) * DrawWidth;
+                    float distStart = Math.Abs(localX - startPx);
+                    float distEnd = Math.Abs(localX - endPx);
+
+                    if (distStart <= handle_grab_px && distStart <= distEnd)
+                        return HoverZone.StartHandle;
+
+                    if (distEnd <= handle_grab_px)
+                        return HoverZone.EndHandle;
+
+                    if (localX >= startPx && localX <= endPx)
+                        return HoverZone.InsideSelection;
+
+                    return HoverZone.None;
+                }
+
+                private void updateHandleHoverStates(float? localX)
+                {
+                    if (!hasSelection || practiceConfig == null)
+                    {
+                        startHandle.SetInteractionState(false, false);
+                        endHandle.SetInteractionState(false, false);
+                        return;
+                    }
+
+                    if (dragMode == DragMode.StartHandle)
+                    {
+                        startHandle.SetInteractionState(true, true);
+                        endHandle.SetInteractionState(false, false);
+                        return;
+                    }
+
+                    if (dragMode == DragMode.EndHandle)
+                    {
+                        startHandle.SetInteractionState(false, false);
+                        endHandle.SetInteractionState(true, true);
+                        return;
+                    }
+
+                    HoverZone zone = localX.HasValue ? getHoverZone(localX.Value) : HoverZone.None;
+                    startHandle.SetInteractionState(zone == HoverZone.StartHandle, false);
+                    endHandle.SetInteractionState(zone == HoverZone.EndHandle, false);
+
+                    selectionBand.FadeColour(
+                        zone == HoverZone.InsideSelection
+                            ? PracticePalette.AccentStart.Opacity(0.26f)
+                            : PracticePalette.AccentStart.Opacity(0.18f),
+                        120, Easing.OutQuint);
                 }
 
                 private void updateHoverHint(float localX)
@@ -1080,14 +1166,39 @@ namespace osu.Game.Screens.Select
 
                     float frac = Math.Clamp(localX / DrawWidth, 0f, 1f);
                     double t = xToTime(localX);
+                    HoverZone zone = getHoverZone(localX);
+
+                    updateHandleHoverStates(localX);
 
                     hoverLine.X = frac;
-                    hoverLine.Alpha = 1f;
+                    hoverLine.Alpha = (zone == HoverZone.StartHandle || zone == HoverZone.EndHandle) ? 0f : 1f;
 
                     string ts = PracticeSectionConfig.FormatTime(t);
-                    hoverHintText.Text = !hasSelection && dragMode == DragMode.None
-                        ? $"{ts}  Drag to practice"
-                        : ts;
+                    if (dragMode == DragMode.StartHandle || zone == HoverZone.StartHandle)
+                    {
+                        hoverHintText.Text = $"Start  {ts}";
+                        hoverHintText.Colour = PracticePalette.AccentStart.Lighten(0.18f);
+                    }
+                    else if (dragMode == DragMode.EndHandle || zone == HoverZone.EndHandle)
+                    {
+                        hoverHintText.Text = $"End  {ts}";
+                        hoverHintText.Colour = PracticePalette.AccentEnd.Lighten(0.18f);
+                    }
+                    else if (zone == HoverZone.InsideSelection && dragMode == DragMode.None)
+                    {
+                        hoverHintText.Text = $"Click to open Practice  {ts}";
+                        hoverHintText.Colour = Color4.White.Opacity(0.94f);
+                    }
+                    else if (!hasSelection && dragMode == DragMode.None)
+                    {
+                        hoverHintText.Text = $"{ts}  Drag to practice";
+                        hoverHintText.Colour = Color4.White.Opacity(0.90f);
+                    }
+                    else
+                    {
+                        hoverHintText.Text = ts;
+                        hoverHintText.Colour = Color4.White.Opacity(0.90f);
+                    }
 
                     hoverHintPill.X = Math.Clamp(frac, 0.22f, 0.78f);
                     hoverHintPill.Alpha = 1f;
@@ -1105,6 +1216,7 @@ namespace osu.Game.Screens.Select
                     {
                         hoverLine.FadeOut(120);
                         hoverHintPill.FadeOut(120);
+                        updateHandleHoverStates(null);
                     }
 
                     base.OnHoverLost(e);
@@ -1138,6 +1250,7 @@ namespace osu.Game.Screens.Select
                         if (distStart <= handle_grab_px && distStart <= distEnd)
                         {
                             dragMode = DragMode.StartHandle;
+                            updateHandleHoverStates(mouseX);
                             this.HidePopover();
                             return true;
                         }
@@ -1145,6 +1258,7 @@ namespace osu.Game.Screens.Select
                         if (distEnd <= handle_grab_px)
                         {
                             dragMode = DragMode.EndHandle;
+                            updateHandleHoverStates(mouseX);
                             this.HidePopover();
                             return true;
                         }
@@ -1200,6 +1314,8 @@ namespace osu.Game.Screens.Select
                 protected override void OnDragEnd(DragEndEvent e)
                 {
                     dragMode = DragMode.None;
+                    updateSelectionVisuals();
+                    updateHandleHoverStates(e.MousePosition.X);
 
                     if (hasSelection && practiceConfig != null)
                         this.ShowPopover();
@@ -1212,10 +1328,26 @@ namespace osu.Game.Screens.Select
                     if (e.Button == MouseButton.Left && dragMode != DragMode.None)
                     {
                         bool wasClick = !didDrag;
+                        var prevMode = dragMode;
                         dragMode = DragMode.None;
 
                         if (wasClick && hasValidTimeRange && songSelect != null)
                         {
+                            // Clicking on an existing selection (band or either grab handle) re-opens the Practice popover
+                            // while preserving the exact Start/End/Loop/Auto selection intact.
+                            if (hasSelection && practiceConfig != null)
+                            {
+                                HoverZone zone = getHoverZone(e.MousePosition.X);
+                                if (prevMode == DragMode.StartHandle || prevMode == DragMode.EndHandle || zone != HoverZone.None)
+                                {
+                                    updateSelectionVisuals();
+                                    updateHandleHoverStates(e.MousePosition.X);
+                                    this.ShowPopover();
+                                    base.OnMouseUp(e);
+                                    return;
+                                }
+                            }
+
                             ensurePracticeConfig();
                             double clicked = xToTime(e.MousePosition.X);
                             double minGap = Math.Min(PracticeSectionConfig.MIN_SECTION_MS, Math.Max(0, endTime - startTime));
@@ -1225,7 +1357,13 @@ namespace osu.Game.Screens.Select
                             practiceConfig.ClampToBounds();
                             hasSelection = true;
                             updateSelectionVisuals();
+                            updateHandleHoverStates(e.MousePosition.X);
                             this.ShowPopover();
+                        }
+                        else
+                        {
+                            updateSelectionVisuals();
+                            updateHandleHoverStates(e.MousePosition.X);
                         }
                     }
 

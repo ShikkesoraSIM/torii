@@ -52,8 +52,8 @@ namespace osu.Game.Screens.Play.Practice
         private Box leftCurtain = null!;
         private Box rightCurtain = null!;
         private Box selectionBand = null!;
-        private Container startHandle = null!;
-        private Container endHandle = null!;
+        private PracticeRangeHandle startHandle = null!;
+        private PracticeRangeHandle endHandle = null!;
         private Box playheadLine = null!;
         private Box hoverLine = null!;
         private Container hoverBadge = null!;
@@ -172,8 +172,8 @@ namespace osu.Game.Screens.Play.Practice
                     Colour = Color4.White.Opacity(0.35f),
                     Alpha = 0f,
                 },
-                startHandle = createHandle(PracticePalette.AccentStart),
-                endHandle = createHandle(PracticePalette.AccentEnd),
+                startHandle = new PracticeRangeHandle(PracticePalette.AccentStart),
+                endHandle = new PracticeRangeHandle(PracticePalette.AccentEnd),
                 hoverBadge = new Container
                 {
                     Anchor = Anchor.TopLeft,
@@ -201,39 +201,6 @@ namespace osu.Game.Screens.Play.Practice
                 },
             };
         }
-
-        private static Container createHandle(Color4 colour) => new Container
-        {
-            Anchor = Anchor.TopLeft,
-            Origin = Anchor.TopCentre,
-            RelativePositionAxes = Axes.X,
-            RelativeSizeAxes = Axes.Y,
-            Width = 9f,
-            Children = new Drawable[]
-            {
-                new Box
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    RelativeSizeAxes = Axes.Y,
-                    Width = 2.5f,
-                    Colour = colour,
-                },
-                new Container
-                {
-                    Anchor = Anchor.TopCentre,
-                    Origin = Anchor.TopCentre,
-                    Size = new Vector2(8f, 6f),
-                    Masking = true,
-                    CornerRadius = 2f,
-                    Child = new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        Colour = colour,
-                    },
-                },
-            },
-        };
 
         public void SetRange(double bmStart, double bmEnd, double start, double end, double? playhead = null)
         {
@@ -387,6 +354,8 @@ namespace osu.Game.Screens.Play.Practice
             {
                 hoverLine.FadeOut(120);
                 hoverBadge.FadeOut(120);
+                startHandle.SetInteractionState(false, false);
+                endHandle.SetInteractionState(false, false);
             }
 
             base.OnHoverLost(e);
@@ -407,10 +376,14 @@ namespace osu.Game.Screens.Play.Practice
             if (distStart <= handle_grab_px && distStart <= distEnd)
             {
                 dragMode = DragMode.StartHandle;
+                startHandle.SetInteractionState(true, true);
+                endHandle.SetInteractionState(false, false);
             }
             else if (distEnd <= handle_grab_px)
             {
                 dragMode = DragMode.EndHandle;
+                startHandle.SetInteractionState(false, false);
+                endHandle.SetInteractionState(true, true);
             }
             else
             {
@@ -434,12 +407,14 @@ namespace osu.Game.Screens.Play.Practice
         protected override void OnDragEnd(DragEndEvent e)
         {
             dragMode = DragMode.None;
+            updateHover(e.MousePosition.X);
             base.OnDragEnd(e);
         }
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
             dragMode = DragMode.None;
+            updateHover(e.MousePosition.X);
             base.OnMouseUp(e);
         }
 
@@ -485,11 +460,38 @@ namespace osu.Game.Screens.Play.Practice
             float frac = Math.Clamp(localX / DrawWidth, 0f, 1f);
             double t = xToTime(localX);
 
-            hoverLine.X = frac;
-            hoverLine.Alpha = 1f;
+            float startPx = timeToFraction(selectedStart) * DrawWidth;
+            float endPx = timeToFraction(selectedEnd) * DrawWidth;
+            float distStart = Math.Abs(localX - startPx);
+            float distEnd = Math.Abs(localX - endPx);
 
-            hoverBadgeText.Text = PracticeSectionConfig.FormatTime(t, showTenths: true);
-            hoverBadge.X = Math.Clamp(frac, 0.08f, 0.92f);
+            bool hoverStart = dragMode == DragMode.StartHandle || (dragMode == DragMode.None && distStart <= handle_grab_px && distStart <= distEnd);
+            bool hoverEnd = dragMode == DragMode.EndHandle || (dragMode == DragMode.None && !hoverStart && distEnd <= handle_grab_px);
+
+            startHandle.SetInteractionState(hoverStart, dragMode == DragMode.StartHandle);
+            endHandle.SetInteractionState(hoverEnd, dragMode == DragMode.EndHandle);
+
+            hoverLine.X = frac;
+            hoverLine.Alpha = (hoverStart || hoverEnd) ? 0f : 1f;
+
+            string ts = PracticeSectionConfig.FormatTime(t, showTenths: true);
+            if (hoverStart)
+            {
+                hoverBadgeText.Text = $"Start  {ts}";
+                hoverBadgeText.Colour = PracticePalette.AccentStart.Lighten(0.18f);
+            }
+            else if (hoverEnd)
+            {
+                hoverBadgeText.Text = $"End  {ts}";
+                hoverBadgeText.Colour = PracticePalette.AccentEnd.Lighten(0.18f);
+            }
+            else
+            {
+                hoverBadgeText.Text = ts;
+                hoverBadgeText.Colour = Color4.White.Opacity(0.92f);
+            }
+
+            hoverBadge.X = Math.Clamp(frac, 0.12f, 0.88f);
             hoverBadge.Alpha = 1f;
         }
 

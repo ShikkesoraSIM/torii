@@ -21,6 +21,7 @@ namespace osu.Game.Screens.Play.Practice
         public const double MAX_RATE = 2.00;
         public const double RATE_STEP = 0.05;
         public const double DEFAULT_LEAD_IN_MS = 1500.0;
+        public const double DEFAULT_AUTO_WARMUP_MS = 3000.0;
 
         /// <summary>
         /// Earliest hit object time of the full beatmap (ms).
@@ -69,9 +70,17 @@ namespace osu.Game.Screens.Play.Practice
         public double LeadInMs { get; set; } = DEFAULT_LEAD_IN_MS;
 
         /// <summary>
-        /// Number of leading hit objects automatically hit as a rhythmic warmup before manual control begins (0 or 4).
+        /// Duration (in beatmap milliseconds) of leading auto-played warmup before manual control begins (0 or 3000ms for Auto 3s).
+        /// Warmup notes render dimmed in gameplay and replays, while manual notes render at full brightness.
         /// </summary>
-        public int AutoLeadInCount { get; set; }
+        public double AutoLeadInMs { get; set; }
+
+        /// <summary>
+        /// Legacy note-count fallback for older v1 practice replays only.
+        /// </summary>
+        public int LegacyAutoLeadInCount { get; set; }
+
+        public bool HasAutoWarmup => AutoLeadInMs > 0 || LegacyAutoLeadInCount > 0;
 
         /// <summary>
         /// Number of completed loop iterations in the current session.
@@ -97,7 +106,9 @@ namespace osu.Game.Screens.Play.Practice
 
             PlaybackRate = Math.Clamp(Math.Round(PlaybackRate / RATE_STEP) * RATE_STEP, MIN_RATE, MAX_RATE);
             LeadInMs = Math.Clamp(LeadInMs, 500.0, 4000.0);
-            AutoLeadInCount = Math.Clamp(AutoLeadInCount, 0, 8);
+            if (!double.IsFinite(AutoLeadInMs)) AutoLeadInMs = 0;
+            AutoLeadInMs = Math.Clamp(AutoLeadInMs, 0.0, 10000.0);
+            LegacyAutoLeadInCount = Math.Clamp(LegacyAutoLeadInCount, 0, 8);
         }
 
         public PracticeSectionConfig Clone() => new PracticeSectionConfig
@@ -111,7 +122,8 @@ namespace osu.Game.Screens.Play.Practice
             NoFail = NoFail,
             PlaybackRate = PlaybackRate,
             LeadInMs = LeadInMs,
-            AutoLeadInCount = AutoLeadInCount,
+            AutoLeadInMs = AutoLeadInMs,
+            LegacyAutoLeadInCount = LegacyAutoLeadInCount,
             LoopCount = LoopCount,
         };
 
