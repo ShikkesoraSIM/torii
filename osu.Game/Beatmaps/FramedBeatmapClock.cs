@@ -54,6 +54,8 @@ namespace osu.Game.Beatmaps
         private AudioManager audioManager { get; set; } = null!;
 
         private IBindable<bool> experimentalAudio = null!;
+        private Bindable<bool> exclusiveAudio = null!;
+        private IBindable<double> outputLatency = null!;
 
         /// <summary>
         /// Store seek target for any <see cref="Seek"/> performed before <see cref="LoadState.Loaded"/>.
@@ -110,6 +112,12 @@ namespace osu.Game.Beatmaps
 
                 experimentalAudio = audioManager.EffectiveUseExperimentalWasapi.GetBoundCopy();
                 experimentalAudio.BindValueChanged(_ => Scheduler.AddOnce(updatePlatformOffset));
+
+                exclusiveAudio = audioManager.UseExclusiveWasapi.GetBoundCopy();
+                exclusiveAudio.BindValueChanged(_ => Scheduler.AddOnce(updatePlatformOffset));
+
+                outputLatency = audioManager.OutputLatency.GetBoundCopy();
+                outputLatency.BindValueChanged(_ => Scheduler.AddOnce(updatePlatformOffset));
                 updatePlatformOffset();
 
                 // TODO: this doesn't update when using ChangeSource() to change beatmap.
@@ -147,16 +155,27 @@ namespace osu.Game.Beatmaps
 
             Debug.Assert(platformOffsetClock != null);
 
+            // torii_audio reports the exact hardware ring-buffer latency via AudioManager.OutputLatency.
+            // In a double-buffered Shared stream, average write-to-speaker delay above the 3ms Exclusive
+            // baseline is ~55% of (OutputLatency - 3ms). Compensating this internally keeps Exclusive,
+            // Shared, Legacy, and non-Windows platforms aligned to the same zero point without touching
+            // the user's visible offset slider.
+            double hwLatencyMs = audioManager.OutputLatency.Value;
+            double extraBufferDelayMs = hwLatencyMs > 3.0 ? Math.Clamp((hwLatencyMs - 3.0) * 0.55, 0.0, 40.0) : 0.0;
+
             switch (RuntimeInfo.OS)
             {
                 case RuntimeInfo.Platform.Windows:
-                    platformOffsetClock.Offset = WINDOWS_BASE_AUDIO_OFFSET;
-
-                    if (audioManager.EffectiveUseExperimentalWasapi.Value)
-                        platformOffsetClock.Offset += WINDOWS_EXPERIMENTAL_AUDIO_OFFSET;
+                    // Baseline calibrated to match WASAPI Exclusive (-10ms internal offset),
+                    // shifted by extra Shared ring-buffer latency, or legacy base offset when falling back from WASAPI.
+                    const double windows_exclusive_baseline = WINDOWS_BASE_AUDIO_OFFSET + WINDOWS_EXPERIMENTAL_AUDIO_OFFSET; // -10ms
+                    platformOffsetClock.Offset = audioManager.EffectiveUseExperimentalWasapi.Value
+                        ? windows_exclusive_baseline - extraBufferDelayMs
+                        : WINDOWS_BASE_AUDIO_OFFSET;
                     return;
 
                 default:
+                    // Keep non-Windows platforms (macOS, Linux, Android, iOS) at 0 until measured empirically on real hardware.
                     platformOffsetClock.Offset = 0;
                     break;
             }
