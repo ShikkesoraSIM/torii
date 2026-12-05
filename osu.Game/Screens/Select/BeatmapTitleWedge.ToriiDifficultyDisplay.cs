@@ -618,6 +618,9 @@ namespace osu.Game.Screens.Select
                 private double lastRenderedPracticeStart = double.NaN;
                 private double lastRenderedPracticeEnd = double.NaN;
                 private bool hasSelection;
+                private bool isPopoverOpen;
+                private double lastPopoverClosedTime = double.MinValue;
+                private ScheduledDelegate? hoverReopenDelegate;
                 private DragMode dragMode = DragMode.None;
                 private double sweepAnchorTime;
                 private bool didDrag;
@@ -799,12 +802,31 @@ namespace osu.Game.Screens.Select
                         cfg => songSelect.StartPractice(cfg),
                         updateSelectionVisuals,
                         ClearSelection,
-                        lastInteractedViewMode);
+                        lastInteractedViewMode,
+                        onPopoverVisibilityChanged);
+                }
+
+                private void onPopoverVisibilityChanged(bool open)
+                {
+                    isPopoverOpen = open;
+
+                    if (open)
+                    {
+                        hoverReopenDelegate?.Cancel();
+                        hoverReopenDelegate = null;
+                    }
+                    else
+                    {
+                        lastPopoverClosedTime = Time.Current;
+                    }
                 }
 
                 public void ClearSelection()
                 {
+                    hoverReopenDelegate?.Cancel();
+                    hoverReopenDelegate = null;
                     hasSelection = false;
+                    isPopoverOpen = false;
                     practiceConfig = null;
                     dragMode = DragMode.None;
                     updateSelectionVisuals();
@@ -817,6 +839,12 @@ namespace osu.Game.Screens.Select
                 {
                     base.LoadComplete();
                     applyGraphColours(instant: true);
+
+                    // Gentle idle floating bob on the Practice reopen pill so it feels alive and inviting.
+                    reopenPill.MoveToY(-3.5f, 1050, Easing.InOutSine)
+                              .Then()
+                              .MoveToY(-1.5f, 1050, Easing.InOutSine)
+                              .Loop();
                 }
 
                 public void CancelPending()
@@ -1179,10 +1207,37 @@ namespace osu.Game.Screens.Select
                             : PracticePalette.AccentStart.Opacity(0.18f),
                         120, Easing.OutQuint);
 
-                    reopenPill.ScaleTo(zone == HoverZone.InsideSelection ? 1.08f : 1.0f, 140, Easing.OutQuint);
+                    reopenPill.ScaleTo(zone == HoverZone.InsideSelection ? 1.14f : 1.0f, 300, Easing.OutElasticHalf);
                     reopenPill.BorderColour = zone == HoverZone.InsideSelection
-                        ? Color4.White.Opacity(0.85f)
+                        ? Color4.White.Opacity(0.90f)
                         : PracticePalette.AccentStart.Opacity(0.55f);
+
+                    // Hovering over the selected range or either grab handle smoothly re-opens the Practice popover automatically.
+                    if (zone != HoverZone.None && !isPopoverOpen && dragMode == DragMode.None && songSelect?.CanPractice == true)
+                    {
+                        if (zone == HoverZone.StartHandle)
+                            lastInteractedViewMode = PracticePreviewViewMode.Start;
+                        else if (zone == HoverZone.EndHandle)
+                            lastInteractedViewMode = PracticePreviewViewMode.End;
+
+                        if (hoverReopenDelegate == null && Time.Current - lastPopoverClosedTime > 650.0)
+                        {
+                            hoverReopenDelegate = Scheduler.AddDelayed(() =>
+                            {
+                                hoverReopenDelegate = null;
+
+                                if (!IsLoaded || IsDisposed || !IsHovered || !hasSelection || practiceConfig == null || isPopoverOpen || dragMode != DragMode.None)
+                                    return;
+
+                                this.ShowPopover();
+                            }, 130);
+                        }
+                    }
+                    else if (zone == HoverZone.None)
+                    {
+                        hoverReopenDelegate?.Cancel();
+                        hoverReopenDelegate = null;
+                    }
                 }
 
                 private void updateHoverHint(float localX)
@@ -1212,7 +1267,7 @@ namespace osu.Game.Screens.Select
                     }
                     else if (zone == HoverZone.InsideSelection && dragMode == DragMode.None)
                     {
-                        hoverHintText.Text = $"Click to open Practice  {ts}";
+                        hoverHintText.Text = $"Practice  {ts}";
                         hoverHintText.Colour = Color4.White.Opacity(0.94f);
                     }
                     else if (!hasSelection && dragMode == DragMode.None)
@@ -1238,6 +1293,9 @@ namespace osu.Game.Screens.Select
 
                 protected override void OnHoverLost(HoverLostEvent e)
                 {
+                    hoverReopenDelegate?.Cancel();
+                    hoverReopenDelegate = null;
+
                     if (dragMode == DragMode.None)
                     {
                         hoverLine.FadeOut(120);
@@ -1250,6 +1308,9 @@ namespace osu.Game.Screens.Select
 
                 protected override bool OnMouseDown(MouseDownEvent e)
                 {
+                    hoverReopenDelegate?.Cancel();
+                    hoverReopenDelegate = null;
+
                     if (!hasValidTimeRange || songSelect == null || !songSelect.CanPractice)
                         return false;
 
@@ -1401,6 +1462,7 @@ namespace osu.Game.Screens.Select
 
                 protected override void Dispose(bool isDisposing)
                 {
+                    hoverReopenDelegate?.Cancel();
                     calcDebounce?.Cancel();
                     calcCts?.Cancel();
                     calcCts?.Dispose();

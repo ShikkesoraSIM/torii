@@ -139,36 +139,42 @@ namespace osu.Game.Screens.Play.Practice
 
             if (dragging)
             {
-                guideLine.ResizeWidthTo(3.2f, dur, Easing.OutQuint);
+                guideLine.ResizeWidthTo(3.2f, dur, Easing.OutBack);
                 guideLine.FadeColour(accent.Lighten(0.18f), dur, Easing.OutQuint);
                 halo.FadeTo(1f, dur, Easing.OutQuint);
-                halo.ScaleTo(1.18f, dur, Easing.OutQuint);
-                glassPill.ScaleTo(1.24f, dur, Easing.OutQuint);
+                halo.ScaleTo(1.22f, 260, Easing.OutBack);
+                glassPill.ScaleTo(1.28f, 280, Easing.OutBack);
+                glassPill.RotateTo(0f, 140, Easing.OutQuint);
                 glassPill.BorderColour = Color4.White.Opacity(0.96f);
-                glassFill.FadeColour(accent.Opacity(0.55f), dur, Easing.OutQuint);
-                notchGrip.ResizeHeightTo(12f, dur, Easing.OutQuint);
+                glassFill.FadeColour(accent.Opacity(0.56f), dur, Easing.OutQuint);
+                notchGrip.ResizeHeightTo(12.5f, 240, Easing.OutBack);
             }
             else if (hovered)
             {
-                guideLine.ResizeWidthTo(2.8f, dur, Easing.OutQuint);
+                guideLine.ResizeWidthTo(2.8f, dur, Easing.OutBack);
                 guideLine.FadeColour(accent.Lighten(0.12f), dur, Easing.OutQuint);
-                halo.FadeTo(0.82f, dur, Easing.OutQuint);
-                halo.ScaleTo(1.08f, dur, Easing.OutQuint);
-                glassPill.ScaleTo(1.17f, dur, Easing.OutQuint);
-                glassPill.BorderColour = Color4.White.Opacity(0.85f);
-                glassFill.FadeColour(accent.Opacity(0.42f), dur, Easing.OutQuint);
-                notchGrip.ResizeHeightTo(11f, dur, Easing.OutQuint);
+                halo.FadeTo(0.85f, dur, Easing.OutQuint);
+                halo.ScaleTo(1.12f, 340, Easing.OutElasticHalf);
+                glassPill.ScaleTo(1.22f, 360, Easing.OutElasticHalf);
+                // Playful subtle tilt wobble so it feels immediately tactile & grabbable
+                glassPill.RotateTo(-4.5f, 80, Easing.OutQuint)
+                         .Then().RotateTo(3.0f, 100, Easing.InOutSine)
+                         .Then().RotateTo(0f, 220, Easing.OutElasticHalf);
+                glassPill.BorderColour = Color4.White.Opacity(0.88f);
+                glassFill.FadeColour(accent.Opacity(0.44f), dur, Easing.OutQuint);
+                notchGrip.ResizeHeightTo(11.5f, 280, Easing.OutElasticHalf);
             }
             else
             {
-                guideLine.ResizeWidthTo(2f, 160, Easing.OutQuint);
-                guideLine.FadeColour(accent.Opacity(0.92f), 160, Easing.OutQuint);
-                halo.FadeOut(160, Easing.OutQuint);
-                halo.ScaleTo(1f, 160, Easing.OutQuint);
-                glassPill.ScaleTo(1f, 160, Easing.OutQuint);
+                guideLine.ResizeWidthTo(2f, 180, Easing.OutQuint);
+                guideLine.FadeColour(accent.Opacity(0.92f), 180, Easing.OutQuint);
+                halo.FadeOut(180, Easing.OutQuint);
+                halo.ScaleTo(1f, 260, Easing.OutQuint);
+                glassPill.ScaleTo(1f, 340, Easing.OutElasticHalf);
+                glassPill.RotateTo(0f, 180, Easing.OutQuint);
                 glassPill.BorderColour = accent.Opacity(0.85f);
-                glassFill.FadeColour(accent.Opacity(0.26f), 160, Easing.OutQuint);
-                notchGrip.ResizeHeightTo(10f, 160, Easing.OutQuint);
+                glassFill.FadeColour(accent.Opacity(0.26f), 180, Easing.OutQuint);
+                notchGrip.ResizeHeightTo(10f, 220, Easing.OutQuint);
             }
         }
     }
@@ -263,6 +269,10 @@ namespace osu.Game.Screens.Play.Practice
             Action = () =>
             {
                 Active = !Active;
+                if (Active)
+                    dot.ScaleTo(1.65f, 120, Easing.OutBack).Then().ScaleTo(1f, 320, Easing.OutElasticHalf);
+                else
+                    dot.ScaleTo(0.75f, 80, Easing.OutQuint).Then().ScaleTo(1f, 220, Easing.OutQuint);
                 Toggled?.Invoke(Active);
             };
         }
@@ -275,26 +285,27 @@ namespace osu.Game.Screens.Play.Practice
 
         protected override bool OnHover(HoverEvent e)
         {
+            this.ScaleTo(1.045f, 280, Easing.OutBack);
             updateVisuals();
             return base.OnHover(e);
         }
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            this.ScaleTo(1f, 140, Easing.OutQuint);
+            this.ScaleTo(1f, 300, Easing.OutElasticHalf);
             updateVisuals();
             base.OnHoverLost(e);
         }
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
-            this.ScaleTo(0.95f, 65, Easing.OutQuint);
+            this.ScaleTo(0.91f, 65, Easing.OutQuint);
             return base.OnMouseDown(e);
         }
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            this.ScaleTo(1f, 150, Easing.OutQuint);
+            this.ScaleTo(IsHovered ? 1.045f : 1f, 340, Easing.OutElasticHalf);
             base.OnMouseUp(e);
         }
 
@@ -406,26 +417,27 @@ namespace osu.Game.Screens.Play.Practice
 
         protected override bool OnHover(HoverEvent e)
         {
+            this.ScaleTo(1.045f, 260, Easing.OutBack);
             updateVisuals();
             return base.OnHover(e);
         }
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            this.ScaleTo(1f, 140, Easing.OutQuint);
+            this.ScaleTo(1f, 300, Easing.OutElasticHalf);
             updateVisuals();
             base.OnHoverLost(e);
         }
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
-            this.ScaleTo(0.95f, 65, Easing.OutQuint);
+            this.ScaleTo(0.92f, 65, Easing.OutQuint);
             return base.OnMouseDown(e);
         }
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            this.ScaleTo(1f, 150, Easing.OutQuint);
+            this.ScaleTo(IsHovered ? 1.045f : 1f, 340, Easing.OutElasticHalf);
             base.OnMouseUp(e);
         }
 
@@ -484,9 +496,14 @@ namespace osu.Game.Screens.Play.Practice
             get => timeText;
             set
             {
+                bool changed = timeText != value;
                 timeText = value;
                 if (IsLoaded)
+                {
                     valueText.Text = value;
+                    if (changed)
+                        valueText.ScaleTo(1.14f, 65, Easing.OutQuint).Then().ScaleTo(1f, 300, Easing.OutElasticHalf);
+                }
             }
         }
 
@@ -566,26 +583,31 @@ namespace osu.Game.Screens.Play.Practice
 
         protected override bool OnHover(HoverEvent e)
         {
+            this.ScaleTo(1.028f, 260, Easing.OutBack);
+            this.MoveToY(-1.5f, 220, Easing.OutBack);
+            dot.ScaleTo(1.45f, 140, Easing.OutBack).Then().ScaleTo(1.1f, 260, Easing.OutElasticHalf);
             updateVisuals();
             return base.OnHover(e);
         }
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            this.ScaleTo(1f, 140, Easing.OutQuint);
+            this.ScaleTo(1f, 320, Easing.OutElasticHalf);
+            this.MoveToY(0f, 260, Easing.OutQuint);
+            dot.ScaleTo(1f, 220, Easing.OutQuint);
             updateVisuals();
             base.OnHoverLost(e);
         }
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
-            this.ScaleTo(0.97f, 65, Easing.OutQuint);
+            this.ScaleTo(0.95f, 65, Easing.OutQuint);
             return base.OnMouseDown(e);
         }
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            this.ScaleTo(1f, 150, Easing.OutQuint);
+            this.ScaleTo(IsHovered ? 1.028f : 1f, 360, Easing.OutElasticHalf);
             base.OnMouseUp(e);
         }
 
