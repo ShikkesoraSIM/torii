@@ -43,6 +43,7 @@ namespace osu.Game.Screens.Select
         private PracticePreviewViewMode activeView;
         private bool launchingPractice;
         private FillFlowContainer rightColumn = null!;
+        private FillFlowContainer togglesRow = null!;
 
         private PracticePlayfieldPreview playfieldPreview = null!;
         private PracticeMiniButton playPreviewButton = null!;
@@ -143,12 +144,12 @@ namespace osu.Game.Screens.Select
                             },
                         },
                     },
-                    // Right column: compact, tight Apple-clean stack with zero wasted space
+                    // Right column: compact, tight Apple-clean stack aligned exactly to the toggle row's right edge
                     rightColumn = new FillFlowContainer
                     {
                         Anchor = Anchor.CentreLeft,
                         Origin = Anchor.CentreLeft,
-                        Width = 204f,
+                        Width = 178f,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
                         Spacing = new Vector2(0, 9f),
@@ -209,7 +210,7 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 2: Compact Start View (Blue) / End View (Orange) cards sized cleanly up to 1:00:00.0
+                            // Row 2: Compact Start View (Blue) / End View (Orange) cards aligned cleanly to Auto toggle's right edge
                             new GridContainer
                             {
                                 RelativeSizeAxes = Axes.X,
@@ -243,11 +244,11 @@ namespace osu.Game.Screens.Select
                                                     Action = () => setActiveView(PracticePreviewViewMode.End),
                                                     OnScrollStep = delta => stepEdge(PracticePreviewViewMode.End, delta),
                                                 },
-                                                fullEndButton = new PracticeMiniButton("Full", PracticePalette.AccentEnd, height: 15.5f, fontSize: 8.8f, horizontalPadding: 4.5f)
+                                                fullEndButton = new PracticeMiniButton("Full", PracticePalette.AccentEnd, height: 15f, fontSize: 8.5f, horizontalPadding: 4f)
                                                 {
                                                     Anchor = Anchor.TopRight,
                                                     Origin = Anchor.TopRight,
-                                                    Margin = new MarginPadding { Top = 4f, Right = 4f },
+                                                    Margin = new MarginPadding { Top = 3.5f, Right = 3.5f },
                                                     TooltipText = "Play until the end of the beatmap",
                                                     Action = () =>
                                                     {
@@ -263,11 +264,10 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 3: Single compact row of 3 pills (Isolate, Loop, Auto)
-                            new FillFlowContainer
+                            // Row 3: Single compact row of 3 pills (Isolate, Loop, Auto) defining the exact right column width
+                            togglesRow = new FillFlowContainer
                             {
-                                RelativeSizeAxes = Axes.X,
-                                AutoSizeAxes = Axes.Y,
+                                AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Horizontal,
                                 Spacing = new Vector2(5f, 0),
                                 Children = new Drawable[]
@@ -302,13 +302,20 @@ namespace osu.Game.Screens.Select
                                     },
                                 },
                             },
-                            // Row 4: Compact Start Practice primary CTA proportioned cleanly to the Start/End cards
-                            startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 28f, fontSize: 12f, horizontalPadding: 14f, icon: FontAwesome.Solid.Play)
+                            // Row 4: Right-anchored compact Start Practice primary CTA flush with Auto / End View / Clear
+                            new Container
                             {
+                                RelativeSizeAxes = Axes.X,
+                                Height = 28f,
                                 Margin = new MarginPadding { Top = 3f },
-                                Highlighted = true,
-                                TooltipText = "Start Practice (Enter)",
-                                Action = launchPractice,
+                                Child = startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 28f, fontSize: 12f, horizontalPadding: 14f, icon: FontAwesome.Solid.Play)
+                                {
+                                    Anchor = Anchor.CentreRight,
+                                    Origin = Anchor.CentreRight,
+                                    Highlighted = true,
+                                    TooltipText = "Start Practice (Enter)",
+                                    Action = launchPractice,
+                                },
                             },
                         },
                     },
@@ -321,6 +328,16 @@ namespace osu.Game.Screens.Select
             base.LoadComplete();
             playfieldPreview.SetViewMode(activeView);
             refreshUi();
+        }
+
+        protected override void UpdateAfterChildren()
+        {
+            base.UpdateAfterChildren();
+
+            // Keep Clear, End View, Auto toggle, and Start Practice aligned cleanly to the exact same right edge.
+            float targetWidth = MathF.Max(174f, MathF.Ceiling(togglesRow.DrawWidth));
+            if (MathF.Abs(rightColumn.Width - targetWidth) > 0.5f)
+                rightColumn.Width = targetWidth;
         }
 
         protected override void PopIn()
