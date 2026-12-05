@@ -515,8 +515,7 @@ namespace osu.Game.Skinning
                 && !oldIsProtected
                 && !ReferenceEquals(oldSkin, freshSkin)
                 && !ReferenceEquals(oldSkin, DefaultClassicSkin)
-                && !ReferenceEquals(oldSkin, trianglesSkin)
-                && !ReferenceEquals(oldSkin, argonSkin))
+                && !ReferenceEquals(oldSkin, trianglesSkin))
             {
                 scheduler.AddDelayed(() =>
                 {
