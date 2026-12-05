@@ -312,8 +312,8 @@ namespace osu.Game.Screens.Select
                             // Row 4: Full-width primary Start Practice CTA
                             startButton = new PracticeMiniButton("Start Practice", PracticePalette.AccentStart, height: 32f, fontSize: 12.5f, horizontalPadding: 14f)
                             {
-                                RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.None,
+                                RelativeSizeAxes = Axes.X,
                                 Margin = new MarginPadding { Top = 6f },
                                 Highlighted = true,
                                 TooltipText = "Start Practice (Enter)",

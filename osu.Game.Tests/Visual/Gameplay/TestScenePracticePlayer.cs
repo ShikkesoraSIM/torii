@@ -12,6 +12,7 @@ using osu.Game.Rulesets.Osu.Replays;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play;
 using osu.Game.Screens.Play.Practice;
+using osu.Game.Screens.Select;
 using osuTK;
 
 namespace osu.Game.Tests.Visual.Gameplay
@@ -163,6 +164,50 @@ namespace osu.Game.Tests.Visual.Gameplay
                 replayPlayer!.ChildrenOfType<PracticeCountdownOverlay>().Any(c => c.IsLoaded));
 
             AddStep("exit cleanly", () => Stack.Exit());
+        }
+
+        [Test]
+        public void TestPracticeRangePopoverLoadsAndSwitchesViews()
+        {
+            PracticeRangePopover popover = null!;
+
+            AddStep("load beatmap and mount PracticeRangePopover", () =>
+            {
+                Ruleset.Value = new OsuRuleset().RulesetInfo;
+                Beatmap.Value = CreateWorkingBeatmap(Ruleset.Value);
+                var cfg = PracticeSectionConfig.CreateFromBeatmap(Beatmap.Value.Beatmap, startTime: 4000, endTime: 12000, isolate: true, loop: false);
+
+                Add(popover = new PracticeRangePopover(
+                    cfg,
+                    Beatmap.Value.Beatmap,
+                    _ => { },
+                    () => { },
+                    () => { },
+                    PracticePreviewViewMode.Start));
+                popover.Show();
+            });
+
+            AddUntilStep("popover and preview loaded cleanly", () =>
+                popover.IsLoaded && popover.ChildrenOfType<PracticePlayfieldPreview>().Any(p => p.IsLoaded));
+
+            AddStep("switch popover preview to End View and toggle playback", () =>
+            {
+                var preview = popover.ChildrenOfType<PracticePlayfieldPreview>().First();
+                preview.SetViewMode(PracticePreviewViewMode.End);
+                preview.TogglePreviewPlayback();
+            });
+
+            AddAssert("popover preview is playing in End View", () =>
+            {
+                var preview = popover.ChildrenOfType<PracticePlayfieldPreview>().First();
+                return preview.ViewMode == PracticePreviewViewMode.End && preview.IsPlayingPreview;
+            });
+
+            AddStep("hide and remove popover cleanly", () =>
+            {
+                popover.Hide();
+                Remove(popover, true);
+            });
         }
     }
 }
