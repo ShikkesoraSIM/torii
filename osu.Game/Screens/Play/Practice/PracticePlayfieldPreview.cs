@@ -201,6 +201,11 @@ namespace osu.Game.Screens.Play.Practice
 
             viewMode = mode;
             updateViewChrome();
+            if (IsLoaded)
+            {
+                viewBadge.ScaleTo(0.80f).ScaleTo(1f, 340, Easing.OutElasticHalf);
+                viewBadge.RotateTo(mode == PracticePreviewViewMode.End ? 4f : -4f).RotateTo(0f, 320, Easing.OutElasticHalf);
+            }
             rebuildLayout.Invalidate();
         }
 
@@ -657,6 +662,7 @@ namespace osu.Game.Screens.Play.Practice
             // In Start View: reverse order so first note sits on top. In End View: forward order so final orange End note sits on top!
             int startIdxLoop = viewMode == PracticePreviewViewMode.Start ? slice.Count - 1 : 0;
             int stepLoop = viewMode == PracticePreviewViewMode.Start ? -1 : 1;
+            int cascadeRank = 0;
 
             for (int idx = startIdxLoop; idx >= 0 && idx < slice.Count; idx += stepLoop)
             {
@@ -681,7 +687,8 @@ namespace osu.Game.Screens.Play.Practice
                     item.IsAnchor,
                     item.IsAuto,
                     $"{actionVerb} to #{item.GlobalIndex + 1} ({PracticeSectionConfig.FormatTime(capturedTime, showTenths: true)})",
-                    () => OnObjectSelected?.Invoke(capturedTime))
+                    () => OnObjectSelected?.Invoke(capturedTime),
+                    entranceDelayMs: Math.Min(150.0, cascadeRank * 16.0))
                 {
                     Anchor = Anchor.TopLeft,
                     Origin = Anchor.Centre,
@@ -689,6 +696,7 @@ namespace osu.Game.Screens.Play.Practice
                 };
 
                 staticCanvas.Add(marker);
+                cascadeRank++;
             }
         }
 
@@ -917,6 +925,7 @@ namespace osu.Game.Screens.Play.Practice
             private readonly float baseAlpha;
             private readonly bool isPrimary;
             private readonly bool isAuto;
+            private readonly double entranceDelayMs;
 
             private Circle outerRing = null!;
 
@@ -927,13 +936,15 @@ namespace osu.Game.Screens.Play.Practice
                 bool isPrimary,
                 bool isAuto,
                 string tooltip,
-                Action onClick)
+                Action onClick,
+                double entranceDelayMs = 0)
             {
                 this.label = label;
                 this.colour = colour;
                 this.baseAlpha = baseAlpha;
                 this.isPrimary = isPrimary;
                 this.isAuto = isAuto;
+                this.entranceDelayMs = entranceDelayMs;
                 TooltipText = tooltip;
 
                 float diameter = isPrimary ? 19f : (isAuto ? 16f : 15f);
@@ -989,19 +1000,44 @@ namespace osu.Game.Screens.Play.Practice
                 };
             }
 
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                // Elastic staggered pop-in when switching views or snapping notes
+                Scale = new Vector2(0.55f);
+                Alpha = 0f;
+                this.Delay(entranceDelayMs)
+                    .ScaleTo(1f, isPrimary ? 380 : 300, isPrimary ? Easing.OutElasticHalf : Easing.OutBack)
+                    .FadeTo(baseAlpha, 180, Easing.OutQuint);
+
+                // Gentle breathing pulse on the primary Start/End anchor ring
+                if (isPrimary)
+                {
+                    outerRing.ScaleTo(1.20f, 880, Easing.InOutSine)
+                             .Then()
+                             .ScaleTo(0.95f, 880, Easing.InOutSine)
+                             .Loop();
+                }
+            }
+
             protected override bool OnHover(HoverEvent e)
             {
                 this.FadeTo(1f, 90, Easing.OutQuint);
-                this.ScaleTo(1.22f, 110, Easing.OutQuint);
-                outerRing.FadeColour(Color4.White.Opacity(0.45f), 90);
+                this.ScaleTo(1.28f, 320, Easing.OutElasticHalf);
+                this.RotateTo(-6f, 75, Easing.OutQuint)
+                    .Then().RotateTo(4f, 95, Easing.InOutSine)
+                    .Then().RotateTo(0f, 200, Easing.OutElasticHalf);
+                outerRing.FadeColour(Color4.White.Opacity(0.48f), 90);
                 return base.OnHover(e);
             }
 
             protected override void OnHoverLost(HoverLostEvent e)
             {
-                this.FadeTo(baseAlpha, 120, Easing.OutQuint);
-                this.ScaleTo(1f, 120, Easing.OutQuint);
-                outerRing.FadeColour(colour.Opacity(isPrimary ? 0.36f : 0f), 120);
+                this.FadeTo(baseAlpha, 140, Easing.OutQuint);
+                this.ScaleTo(1f, 320, Easing.OutElasticHalf);
+                this.RotateTo(0f, 160, Easing.OutQuint);
+                outerRing.FadeColour(colour.Opacity(isPrimary ? 0.36f : 0f), 140);
                 base.OnHoverLost(e);
             }
         }

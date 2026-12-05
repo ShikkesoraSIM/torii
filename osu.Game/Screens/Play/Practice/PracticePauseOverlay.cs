@@ -64,6 +64,11 @@ namespace osu.Game.Screens.Play.Practice
         {
             base.PopIn();
             panel?.RefreshFromPlayer();
+            if (panel != null)
+            {
+                panel.MoveToY(16f).MoveToY(0f, 400, Easing.OutBack);
+                panel.ScaleTo(0.94f).ScaleTo(1f, 440, Easing.OutElasticHalf);
+            }
         }
 
         protected override void PopOut()

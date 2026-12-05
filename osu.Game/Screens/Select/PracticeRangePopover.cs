@@ -33,6 +33,7 @@ namespace osu.Game.Screens.Select
         private readonly Action onRangeAdjusted;
         private readonly Action onClearSelection;
         private readonly PracticePreviewViewMode initialViewMode;
+        private readonly Action<bool>? onVisibilityChanged;
 
         [Resolved(CanBeNull = true)]
         private OsuConfigManager? osuConfig { get; set; }
@@ -40,6 +41,7 @@ namespace osu.Game.Screens.Select
         private double configuredAutoWarmupMs = PracticeSectionConfig.DEFAULT_AUTO_WARMUP_MS;
         private PracticePreviewViewMode activeView;
         private bool launchingPractice;
+        private FillFlowContainer rightColumn = null!;
 
         private PracticePlayfieldPreview playfieldPreview = null!;
         private PracticeMiniButton playPreviewButton = null!;
@@ -61,7 +63,8 @@ namespace osu.Game.Screens.Select
             Action<PracticeSectionConfig> onStartPractice,
             Action onRangeAdjusted,
             Action onClearSelection,
-            PracticePreviewViewMode initialViewMode = PracticePreviewViewMode.Start)
+            PracticePreviewViewMode initialViewMode = PracticePreviewViewMode.Start,
+            Action<bool>? onVisibilityChanged = null)
             : base(withPadding: false)
         {
             this.config = config;
@@ -70,6 +73,7 @@ namespace osu.Game.Screens.Select
             this.onRangeAdjusted = onRangeAdjusted;
             this.onClearSelection = onClearSelection;
             this.initialViewMode = initialViewMode;
+            this.onVisibilityChanged = onVisibilityChanged;
             activeView = initialViewMode;
         }
 
@@ -153,7 +157,7 @@ namespace osu.Game.Screens.Select
                         },
                     },
                     // Right column: uncluttered Apple-clean stack
-                    new FillFlowContainer
+                    rightColumn = new FillFlowContainer
                     {
                         Width = 248f,
                         AutoSizeAxes = Axes.Y,
@@ -332,10 +336,39 @@ namespace osu.Game.Screens.Select
             refreshUi();
         }
 
+        protected override void PopIn()
+        {
+            base.PopIn();
+            onVisibilityChanged?.Invoke(true);
+
+            // Playful elastic bob + gentle tilt wobble matching Torii's lively motion language.
+            Body.MoveToY(9f).MoveToY(0f, 440, Easing.OutElasticHalf);
+            Body.RotateTo(-1.1f).RotateTo(0f, 420, Easing.OutElasticHalf);
+
+            int idx = 0;
+            foreach (var row in rightColumn)
+            {
+                double delay = idx * 32.0;
+                row.FinishTransforms();
+                row.MoveToX(8f).FadeTo(0.25f)
+                   .Delay(delay)
+                   .MoveToX(0f, 340, Easing.OutBack)
+                   .FadeTo(1f, 220, Easing.OutQuint);
+                idx++;
+            }
+        }
+
         protected override void PopOut()
         {
             playfieldPreview?.StopPreviewPlayback(restoreMusic: !launchingPractice);
+            onVisibilityChanged?.Invoke(false);
             base.PopOut();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            onVisibilityChanged?.Invoke(false);
+            base.Dispose(isDisposing);
         }
 
         private void launchPractice()

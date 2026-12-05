@@ -176,24 +176,25 @@ namespace osu.Game.Screens.Play.Practice
                     break;
 
                 case 1:
-                    popNumber("3", PracticePalette.AccentStart, showSubtitle: true);
+                    popNumber("3", PracticePalette.AccentStart, tiltDegrees: -5f, showSubtitle: true);
                     break;
 
                 case 2:
-                    popNumber("2", PracticePalette.AccentStart, showSubtitle: true);
+                    popNumber("2", PracticePalette.AccentStart, tiltDegrees: 4.5f, showSubtitle: true);
                     break;
 
                 case 3:
-                    popNumber("1", PracticePalette.AccentEnd, showSubtitle: true);
+                    popNumber("1", PracticePalette.AccentEnd, tiltDegrees: -3.5f, showSubtitle: true);
                     break;
 
                 case 4:
-                    subtitlePill.FadeOut(140, Easing.OutQuint);
+                    subtitlePill.ScaleTo(0.88f, 140, Easing.InQuint).FadeOut(140, Easing.OutQuint);
                     numberText.Text = "GO!";
                     numberText.Colour = PracticePalette.AccentLoop;
                     numberText.FinishTransforms();
-                    numberText.ScaleTo(1.32f).ScaleTo(1.0f, 220, Easing.OutQuint);
-                    numberText.FadeIn(50).Then(180).FadeOut(180, Easing.OutQuint);
+                    numberText.RotateTo(3f).RotateTo(0f, 320, Easing.OutElasticHalf);
+                    numberText.ScaleTo(1.50f).ScaleTo(1.0f, 380, Easing.OutElasticHalf);
+                    numberText.FadeIn(50).Then(190).FadeOut(180, Easing.OutQuint);
                     break;
 
                 case 5:
@@ -203,16 +204,20 @@ namespace osu.Game.Screens.Play.Practice
             }
         }
 
-        private void popNumber(string text, Color4 colour, bool showSubtitle)
+        private void popNumber(string text, Color4 colour, float tiltDegrees, bool showSubtitle)
         {
             numberText.Text = text;
             numberText.Colour = colour;
             numberText.FinishTransforms();
-            numberText.ScaleTo(1.38f).ScaleTo(1.0f, 240, Easing.OutQuint);
-            numberText.FadeTo(0.95f, 60, Easing.OutQuint);
+            numberText.RotateTo(tiltDegrees).RotateTo(0f, 360, Easing.OutElasticHalf);
+            numberText.ScaleTo(1.55f).ScaleTo(1.0f, 380, Easing.OutElasticHalf);
+            numberText.FadeTo(0.96f, 60, Easing.OutQuint);
 
-            if (showSubtitle)
+            if (showSubtitle && subtitlePill.Alpha < 0.5f)
+            {
+                subtitlePill.ScaleTo(0.82f).ScaleTo(1f, 340, Easing.OutElasticHalf);
                 subtitlePill.FadeIn(140, Easing.OutQuint);
+            }
         }
     }
 }
