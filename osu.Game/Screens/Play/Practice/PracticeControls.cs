@@ -709,10 +709,10 @@ namespace osu.Game.Screens.Play.Practice
             {
                 bool changed = timeText != value;
                 timeText = value;
-                if (IsLoaded)
+                if (valueText != null!)
                 {
                     valueText.Text = value;
-                    if (changed)
+                    if (IsLoaded && changed)
                         valueText.ScaleTo(1.14f, 65, Easing.OutQuint).Then().ScaleTo(1f, 300, Easing.OutElasticHalf);
                 }
             }
@@ -748,7 +748,7 @@ namespace osu.Game.Screens.Play.Practice
                     AutoSizeAxes = Axes.Both,
                     Direction = FillDirection.Vertical,
                     Spacing = new Vector2(0, 1.5f),
-                    Padding = new MarginPadding { Left = 8f, Right = 6f },
+                    Padding = new MarginPadding { Left = 7f, Right = 5f },
                     Children = new Drawable[]
                     {
                         new FillFlowContainer
@@ -789,6 +789,7 @@ namespace osu.Game.Screens.Play.Practice
         protected override void LoadComplete()
         {
             base.LoadComplete();
+            valueText.Text = timeText;
             updateVisuals(instant: true);
         }
 
