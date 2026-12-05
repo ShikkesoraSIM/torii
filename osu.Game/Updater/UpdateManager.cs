@@ -127,9 +127,25 @@ namespace osu.Game.Updater
             {
                 return await PerformUpdateCheck(cts.Token).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                // A newer stream selection superseded this request.
+                return true;
+            }
             catch (Exception e)
             {
-                Logger.Log($"{nameof(PerformUpdateCheck)} failed ({e.Message})");
+                Logger.Error(e, "Could not check for updates.");
+                Schedule(() =>
+                {
+                    if (cts.IsCancellationRequested)
+                        return;
+
+                    Notifications.Post(new SimpleNotification
+                    {
+                        Text = "Could not check for updates. Please try again. If this keeps happening, export your logs from Settings and send them to Torii support.",
+                        Icon = FontAwesome.Solid.ExclamationTriangle,
+                    });
+                });
                 return true;
             }
         }, cancellationToken).ConfigureAwait(false);

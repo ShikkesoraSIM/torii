@@ -216,9 +216,10 @@ namespace osu.Desktop.Updater
             {
                 log($"Update check failed with error ({e.Message})");
 
-                // we shouldn't crash on a web failure. or any failure for the matter.
                 scheduleNextUpdateCheck();
-                return true;
+                // The base handles errors and tells the user. Returning true here
+                // used to dismiss "Checking for updates" without showing any result.
+                throw;
             }
         }
 
