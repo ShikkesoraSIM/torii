@@ -159,14 +159,6 @@ namespace osu.Game.Screens.Play
                 return false;
             }
 
-            if (!api.IsLoggedIn || api.State.Value == APIState.Failing)
-            {
-                handleTokenFailure(new InvalidOperationException("Online functionality is not available."),
-                    displayNotification: api.State.Value == APIState.Failing,
-                    blockedReason: ScoreSubmissionStrings.OnlineUnavailable);
-                return false;
-            }
-
             req.Success += r =>
             {
                 Logger.Log($"Score submission token retrieved ({r.ID})");
