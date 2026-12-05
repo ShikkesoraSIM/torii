@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -28,6 +29,15 @@ namespace osu.Game.Scoring
         // Adding a section rewrites the whole file.
         private readonly object writeLock = new object();
 
+        // Cache PracticeSession checks for existing .osrx files only (non-existent files return false immediately via Exists(),
+        // so separate ReplayExtrasStore instances can never observe stale false entries).
+        private readonly ConcurrentDictionary<string, bool> practiceSessionCache = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Fired after extras are written, imported, or deleted by any <see cref="ReplayExtrasStore"/> instance.
+        /// </summary>
+        public static event Action<string>? AnyExtrasChanged;
+
         public ReplayExtrasStore(Storage storage)
         {
             this.storage = storage.GetStorageForDirectory(@"torii").GetStorageForDirectory(@"replay-extras");
@@ -50,6 +60,12 @@ namespace osu.Game.Scoring
             {
                 if (storage.Exists(filename))
                     storage.Delete(filename);
+            }
+
+            if (!string.IsNullOrEmpty(scoreHash))
+            {
+                practiceSessionCache.TryRemove(scoreHash, out _);
+                AnyExtrasChanged?.Invoke(scoreHash);
             }
         }
 
@@ -106,8 +122,11 @@ namespace osu.Game.Scoring
 
                 using (var stream = storage.CreateFileSafely(filename))
                     file.Encode(stream);
+
+                practiceSessionCache[scoreHash] = file.Sections.Any(s => s.Type == ReplayExtrasType.PracticeSession);
             }
 
+            AnyExtrasChanged?.Invoke(scoreHash);
             return true;
         }
 
@@ -131,6 +150,23 @@ namespace osu.Game.Scoring
         /// Whether extras of <paramref name="type"/> are saved for the replay with <paramref name="scoreHash"/>.
         /// </summary>
         public bool Has(string? scoreHash, ReplayExtrasType type) => GetTypes(scoreHash).Contains(type);
+
+        /// <summary>
+        /// Fast check for whether a score hash carries Torii Practice Mode session metadata.
+        /// </summary>
+        public bool HasPracticeSession(string? scoreHash)
+        {
+            if (getFilename(scoreHash) is not string filename)
+                return false;
+
+            if (!storage.Exists(filename))
+            {
+                practiceSessionCache.TryRemove(scoreHash!, out _);
+                return false;
+            }
+
+            return practiceSessionCache.GetOrAdd(scoreHash!, static (hash, store) => store.Has(hash, ReplayExtrasType.PracticeSession), this);
+        }
 
         /// <summary>
         /// Reads the extras of <paramref name="type"/> saved for the replay with <paramref name="scoreHash"/>.
@@ -158,7 +194,12 @@ namespace osu.Game.Scoring
                 // Written to a temporary file first: the game can be killed at any time (a headset does that without notice).
                 using (var stream = storage.CreateFileSafely(filename))
                     file.Encode(stream);
+
+                if (type == ReplayExtrasType.PracticeSession)
+                    practiceSessionCache[scoreHash] = true;
             }
+
+            AnyExtrasChanged?.Invoke(scoreHash);
         }
 
         private T? read<T>(string? scoreHash, Func<Stream, T> decode)

@@ -127,7 +127,9 @@ namespace osu.Game.Tests.Visual.Gameplay
                     ScoreInfo = new ScoreInfo(Beatmap.Value.BeatmapInfo, Ruleset.Value)
                     {
                         Hash = testHash,
-                        Rank = ScoreRank.P,
+                        // Simulate shared client.realm persistence (upstream-safe Rank=F / Passed=false; Practice identity via ReplayExtrasStore).
+                        Rank = ScoreRank.F,
+                        Passed = false,
                     },
                     Replay = new Replay
                     {
@@ -138,6 +140,9 @@ namespace osu.Game.Tests.Visual.Gameplay
                         },
                     },
                 };
+
+                Assert.That(replayExtrasStore.HasPracticeSession(testHash), Is.True);
+                Assert.That(PracticeSectionConfig.FormatTime(3_600_000, showTenths: true), Is.EqualTo("1:00:00.0"));
 
                 LoadScreen(new ReplayPlayer(score));
             });

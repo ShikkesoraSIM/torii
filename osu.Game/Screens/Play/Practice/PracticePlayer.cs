@@ -211,14 +211,17 @@ namespace osu.Game.Screens.Play.Practice
         }
 
         /// <summary>
-        /// Persist Practice replays locally with <see cref="ScoreRank.P"/> and attach <see cref="ReplayExtrasType.PracticeSession"/>
-        /// metadata so they can be rewatched with the exact isolated section and Practice overlay.
+        /// Persist Practice replays locally using upstream-compatible Realm fields (<see cref="ScoreRank.F"/>, <c>Passed = false</c>)
+        /// so a shared <c>client.realm</c> database never breaks or displays unknown rank integers in other installs.
+        /// Practice identity and section metadata are stored in the Torii sidecar (<see cref="ReplayExtrasType.PracticeSession"/>),
+        /// and the in-memory <see cref="ScoreInfo"/> is tagged with <see cref="ScoreRank.P"/> for immediate display.
         /// Never submits online (PracticePlayer does not inherit SubmittingPlayer).
         /// </summary>
         protected override async Task ImportScore(Score score)
         {
-            score.ScoreInfo.Rank = ScoreRank.P;
-            score.ScoreInfo.Passed = true;
+            // Persist upstream-safe values to client.realm and the .osr replay header.
+            score.ScoreInfo.Rank = ScoreRank.F;
+            score.ScoreInfo.Passed = false;
 
             await base.ImportScore(score).ConfigureAwait(false);
 
@@ -236,6 +239,10 @@ namespace osu.Game.Screens.Play.Practice
                     Logger.Error(ex, "Failed to save Practice replay metadata sidecar.");
                 }
             }
+
+            // Restore in-memory Practice grade for the immediate Results screen (detached from Realm).
+            score.ScoreInfo.Rank = ScoreRank.P;
+            score.ScoreInfo.Passed = true;
         }
 
         /// <summary>

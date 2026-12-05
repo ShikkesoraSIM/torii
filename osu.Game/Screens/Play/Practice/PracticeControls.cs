@@ -229,7 +229,7 @@ namespace osu.Game.Screens.Play.Practice
             active = initial;
 
             AutoSizeAxes = Axes.X;
-            Height = 26f;
+            Height = 24f;
             Masking = true;
             CornerRadius = 6f;
             BorderThickness = 1f;
@@ -246,22 +246,22 @@ namespace osu.Game.Screens.Play.Practice
                     AutoSizeAxes = Axes.X,
                     RelativeSizeAxes = Axes.Y,
                     Direction = FillDirection.Horizontal,
-                    Spacing = new Vector2(6f, 0),
-                    Padding = new MarginPadding { Horizontal = 9f },
+                    Spacing = new Vector2(5f, 0),
+                    Padding = new MarginPadding { Horizontal = 7.5f },
                     Children = new Drawable[]
                     {
                         dot = new Circle
                         {
                             Anchor = Anchor.CentreLeft,
                             Origin = Anchor.CentreLeft,
-                            Size = new Vector2(6f),
+                            Size = new Vector2(5.5f),
                         },
                         text = new OsuSpriteText
                         {
                             Anchor = Anchor.CentreLeft,
                             Origin = Anchor.CentreLeft,
                             Text = label,
-                            Font = OsuFont.Default.With(size: 12f, weight: FontWeight.SemiBold),
+                            Font = OsuFont.Default.With(size: 11.2f, weight: FontWeight.SemiBold),
                         },
                     },
                 },
@@ -729,9 +729,9 @@ namespace osu.Game.Screens.Play.Practice
             active = initialActive;
 
             RelativeSizeAxes = Axes.X;
-            Height = 46f;
+            Height = 42f;
             Masking = true;
-            CornerRadius = 8f;
+            CornerRadius = 7f;
             BorderThickness = 1.2f;
         }
 
@@ -747,22 +747,22 @@ namespace osu.Game.Screens.Play.Practice
                     Origin = Anchor.CentreLeft,
                     AutoSizeAxes = Axes.Both,
                     Direction = FillDirection.Vertical,
-                    Spacing = new Vector2(0, 2f),
-                    Padding = new MarginPadding { Left = 10f },
+                    Spacing = new Vector2(0, 1.5f),
+                    Padding = new MarginPadding { Left = 8f, Right = 6f },
                     Children = new Drawable[]
                     {
                         new FillFlowContainer
                         {
                             AutoSizeAxes = Axes.Both,
                             Direction = FillDirection.Horizontal,
-                            Spacing = new Vector2(5f, 0),
+                            Spacing = new Vector2(4f, 0),
                             Children = new Drawable[]
                             {
                                 dot = new Circle
                                 {
                                     Anchor = Anchor.CentreLeft,
                                     Origin = Anchor.CentreLeft,
-                                    Size = new Vector2(5.5f),
+                                    Size = new Vector2(5f),
                                     Colour = accent,
                                 },
                                 new OsuSpriteText
@@ -770,7 +770,7 @@ namespace osu.Game.Screens.Play.Practice
                                     Anchor = Anchor.CentreLeft,
                                     Origin = Anchor.CentreLeft,
                                     Text = title,
-                                    Font = OsuFont.Default.With(size: 10f, weight: FontWeight.Bold),
+                                    Font = OsuFont.Default.With(size: 9.2f, weight: FontWeight.Bold),
                                     Colour = PracticePalette.TextMuted,
                                 },
                             },
@@ -778,7 +778,7 @@ namespace osu.Game.Screens.Play.Practice
                         valueText = new OsuSpriteText
                         {
                             Text = timeText,
-                            Font = OsuFont.Default.With(size: 15f, weight: FontWeight.Bold, fixedWidth: true),
+                            Font = OsuFont.Default.With(size: 14.5f, weight: FontWeight.Bold),
                             Colour = accent,
                         },
                     },
