@@ -172,6 +172,11 @@ namespace osu.Game.Tests.NonVisual
             Assert.That(PracticeSectionFilter.StepHitObjectTime(beatmap, 30_000, -1), Is.EqualTo(20_000));
             Assert.That(PracticeSectionFilter.StepHitObjectTime(beatmap, 10_000, -1), Is.EqualTo(10_000));
             Assert.That(PracticeSectionFilter.StepHitObjectTime(beatmap, 80_000, 1), Is.EqualTo(80_000));
+
+            Assert.That(PracticeSectionFilter.StepEndHitObjectTime(beatmap, 50_000, 1), Is.EqualTo(60_000));
+            Assert.That(PracticeSectionFilter.StepEndHitObjectTime(beatmap, 50_000, -1), Is.EqualTo(40_000));
+            Assert.That(PracticeSectionFilter.StepEndHitObjectTime(beatmap, 10_000, -1), Is.EqualTo(10_000));
+            Assert.That(PracticeSectionFilter.StepEndHitObjectTime(beatmap, 80_000, 1), Is.EqualTo(80_000));
         }
     }
 }

@@ -162,7 +162,6 @@ namespace osu.Game.Screens.Play.Practice
             bool defaultAuto = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultAutoWarmup) ?? false;
             double autoSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeAutoWarmupSeconds) ?? (DEFAULT_AUTO_WARMUP_MS / 1000.0);
             double leadInSec = osuConfig?.Get<double>(OsuSetting.ToriiPracticeLeadInSeconds) ?? (DEFAULT_LEAD_IN_MS / 1000.0);
-            bool defaultNoFail = osuConfig?.Get<bool>(OsuSetting.ToriiPracticeDefaultNoFail) ?? true;
 
             var config = new PracticeSectionConfig
             {
@@ -172,8 +171,6 @@ namespace osu.Game.Screens.Play.Practice
                 EndTime = endTime ?? bmEnd,
                 IsolateSection = isolate,
                 LoopSection = loop,
-                NoFail = defaultNoFail,
-                PlaybackRate = 1.0,
                 LeadInMs = leadInSec * 1000.0,
                 AutoLeadInMs = defaultAuto ? autoSec * 1000.0 : 0.0,
             };
@@ -235,6 +232,31 @@ namespace osu.Game.Screens.Play.Practice
             for (int i = 0; i < objects.Count; i++)
             {
                 if (objects[i].StartTime >= currentStartTime - 1.0)
+                {
+                    idx = i;
+                    break;
+                }
+            }
+
+            int nextIdx = Math.Clamp(idx + delta, 0, objects.Count - 1);
+            return objects[nextIdx].StartTime;
+        }
+
+        /// <summary>
+        /// Steps backward (-1) or forward (+1) by one hit object relative to <paramref name="currentEndTime"/>
+        /// for End View fine-tuning. Returns the snapped object's StartTime.
+        /// </summary>
+        public static double StepEndHitObjectTime(IBeatmap? beatmap, double currentEndTime, int delta)
+        {
+            if (beatmap == null || beatmap.HitObjects.Count == 0)
+                return currentEndTime;
+
+            var objects = beatmap.HitObjects;
+            int idx = 0;
+
+            for (int i = objects.Count - 1; i >= 0; i--)
+            {
+                if (objects[i].StartTime <= currentEndTime + 1.0)
                 {
                     idx = i;
                     break;

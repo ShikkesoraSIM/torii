@@ -72,6 +72,7 @@ namespace osu.Game.Screens.Play.Practice
         private double sweepAnchorTime;
 
         public Action<double, double>? RangeChanged;
+        public Action<PracticePreviewViewMode>? ActiveEdgeChanged;
 
         public PracticeTimelineScrubber()
         {
@@ -378,17 +379,20 @@ namespace osu.Game.Screens.Play.Practice
                 dragMode = DragMode.StartHandle;
                 startHandle.SetInteractionState(true, true);
                 endHandle.SetInteractionState(false, false);
+                ActiveEdgeChanged?.Invoke(PracticePreviewViewMode.Start);
             }
             else if (distEnd <= handle_grab_px)
             {
                 dragMode = DragMode.EndHandle;
                 startHandle.SetInteractionState(false, false);
                 endHandle.SetInteractionState(true, true);
+                ActiveEdgeChanged?.Invoke(PracticePreviewViewMode.End);
             }
             else
             {
                 dragMode = DragMode.SweepNewRange;
                 sweepAnchorTime = xToTime(mouseX);
+                ActiveEdgeChanged?.Invoke(PracticePreviewViewMode.Start);
                 applyDragPosition(mouseX);
             }
 

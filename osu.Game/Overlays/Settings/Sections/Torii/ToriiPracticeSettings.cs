@@ -75,13 +75,6 @@ namespace osu.Game.Overlays.Settings.Sections.Torii
                     TooltipFormat = v => $"{v:0.##}s",
                     Keywords = new[] { @"practice", @"lead", @"buffer", @"start", @"loop", @"torii" },
                 }),
-                CreateItem(new CheckboxEntry
-                {
-                    Caption = "Enable No Fail by default",
-                    HintText = "Keep No Fail active for new Practice sessions so HP drain does not interrupt repetition.",
-                    Current = config.GetBindable<bool>(OsuSetting.ToriiPracticeDefaultNoFail),
-                    Keywords = new[] { @"practice", @"nofail", @"fail", @"hp", @"default", @"torii" },
-                }),
             };
         }
     }

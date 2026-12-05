@@ -69,7 +69,24 @@ namespace osu.Game.Tests.Visual.Gameplay
                 practicePlayer!.ChildrenOfType<PracticeTimelineScrubber>().Any(s => s.IsLoaded)
                 && practicePlayer!.ChildrenOfType<PracticePlayfieldPreview>().Any(p => p.IsLoaded));
 
-            AddStep("resume practice player", () => practicePlayer!.Resume());
+            AddStep("switch preview to End View and toggle live animated preview", () =>
+            {
+                var preview = practicePlayer!.ChildrenOfType<PracticePlayfieldPreview>().First();
+                preview.SetViewMode(PracticePreviewViewMode.End);
+                preview.TogglePreviewPlayback();
+            });
+
+            AddAssert("preview is in End View and playing animation", () =>
+            {
+                var preview = practicePlayer!.ChildrenOfType<PracticePlayfieldPreview>().First();
+                return preview.ViewMode == PracticePreviewViewMode.End && preview.IsPlayingPreview;
+            });
+
+            AddStep("stop preview and resume practice player", () =>
+            {
+                practicePlayer!.ChildrenOfType<PracticePlayfieldPreview>().First().StopPreviewPlayback();
+                practicePlayer!.Resume();
+            });
             AddUntilStep("pause overlay hidden", () =>
                 practicePlayer!.ChildrenOfType<PracticePauseOverlay>().FirstOrDefault()?.State.Value == Visibility.Hidden);
 

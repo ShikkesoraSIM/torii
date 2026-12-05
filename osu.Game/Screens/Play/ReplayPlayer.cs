@@ -77,9 +77,6 @@ namespace osu.Game.Screens.Play
 
         protected override bool CheckModsAllowFailure()
         {
-            if (practiceReplayConfig?.NoFail == true)
-                return false;
-
             // autoplay should be able to fail if the beatmap is not humanly beatable
             if (isAutoplayPlayback)
                 return base.CheckModsAllowFailure();

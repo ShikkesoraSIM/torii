@@ -324,6 +324,19 @@ namespace osu.Game.Screens.Play.Practice
         private Color4 accent;
         private bool highlighted;
 
+        public Color4 Accent
+        {
+            get => accent;
+            set
+            {
+                if (accent == value)
+                    return;
+
+                accent = value;
+                updateVisuals();
+            }
+        }
+
         public string Label
         {
             get => label;
@@ -438,6 +451,176 @@ namespace osu.Game.Screens.Play.Practice
     }
 
     /// <summary>
+    /// Sleek Apple-style clickable card for Start (blue) or End (orange) timestamp in Practice Mode.
+    /// Clicking selects this edge as the active mini-playfield preview view; scrolling steps by 1 hit object.
+    /// </summary>
+    internal partial class PracticeEdgeCard : OsuClickableContainer, IHasTooltip
+    {
+        public LocalisableString TooltipText { get; set; }
+
+        private readonly string title;
+        private readonly Color4 accent;
+
+        private Box bg = null!;
+        private Circle dot = null!;
+        private OsuSpriteText valueText = null!;
+        private bool active;
+
+        public bool Active
+        {
+            get => active;
+            set
+            {
+                if (active == value)
+                    return;
+
+                active = value;
+                updateVisuals();
+            }
+        }
+
+        public string TimeText
+        {
+            get => timeText;
+            set
+            {
+                timeText = value;
+                if (IsLoaded)
+                    valueText.Text = value;
+            }
+        }
+
+        private string timeText = "00:00.0";
+
+        public Action<int>? OnScrollStep;
+
+        public PracticeEdgeCard(string title, Color4 accent, bool initialActive = false)
+        {
+            this.title = title;
+            this.accent = accent;
+            active = initialActive;
+
+            RelativeSizeAxes = Axes.X;
+            Height = 46f;
+            Masking = true;
+            CornerRadius = 8f;
+            BorderThickness = 1.2f;
+        }
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            Children = new Drawable[]
+            {
+                bg = new Box { RelativeSizeAxes = Axes.Both },
+                new FillFlowContainer
+                {
+                    Anchor = Anchor.CentreLeft,
+                    Origin = Anchor.CentreLeft,
+                    AutoSizeAxes = Axes.Both,
+                    Direction = FillDirection.Vertical,
+                    Spacing = new Vector2(0, 2f),
+                    Padding = new MarginPadding { Left = 10f },
+                    Children = new Drawable[]
+                    {
+                        new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Spacing = new Vector2(5f, 0),
+                            Children = new Drawable[]
+                            {
+                                dot = new Circle
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Size = new Vector2(5.5f),
+                                    Colour = accent,
+                                },
+                                new OsuSpriteText
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Text = title,
+                                    Font = OsuFont.Default.With(size: 10f, weight: FontWeight.Bold),
+                                    Colour = PracticePalette.TextMuted,
+                                },
+                            },
+                        },
+                        valueText = new OsuSpriteText
+                        {
+                            Text = timeText,
+                            Font = OsuFont.Default.With(size: 15f, weight: FontWeight.Bold, fixedWidth: true),
+                            Colour = accent,
+                        },
+                    },
+                },
+            };
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            updateVisuals(instant: true);
+        }
+
+        protected override bool OnHover(HoverEvent e)
+        {
+            updateVisuals();
+            return base.OnHover(e);
+        }
+
+        protected override void OnHoverLost(HoverLostEvent e)
+        {
+            this.ScaleTo(1f, 140, Easing.OutQuint);
+            updateVisuals();
+            base.OnHoverLost(e);
+        }
+
+        protected override bool OnMouseDown(MouseDownEvent e)
+        {
+            this.ScaleTo(0.97f, 65, Easing.OutQuint);
+            return base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseUpEvent e)
+        {
+            this.ScaleTo(1f, 150, Easing.OutQuint);
+            base.OnMouseUp(e);
+        }
+
+        protected override bool OnScroll(ScrollEvent e)
+        {
+            if (Math.Abs(e.ScrollDelta.Y) > 0.01f && OnScrollStep != null)
+            {
+                int delta = e.ScrollDelta.Y > 0 ? -1 : 1;
+                if (e.ShiftPressed)
+                    delta *= 5;
+                OnScrollStep.Invoke(delta);
+                return true;
+            }
+
+            return base.OnScroll(e);
+        }
+
+        private void updateVisuals(bool instant = false)
+        {
+            if (!IsLoaded)
+                return;
+
+            double dur = instant ? 0 : 140;
+            Color4 targetBg = active
+                ? accent.Opacity(IsHovered ? 0.22f : 0.15f)
+                : (IsHovered ? PracticePalette.SurfaceHover : PracticePalette.SurfaceElevated);
+
+            BorderColour = active ? accent.Opacity(0.82f) : (IsHovered ? accent.Opacity(0.42f) : PracticePalette.BorderSubtle);
+            bg.FadeColour(targetBg, dur, Easing.OutQuint);
+            dot.FadeColour(active ? accent : accent.Opacity(0.55f), dur, Easing.OutQuint);
+            valueText.FadeColour(active ? accent.Lighten(0.12f) : accent.Opacity(0.88f), dur, Easing.OutQuint);
+        }
+    }
+
+    /// <summary>
     /// Shared top-center HUD pill for both live <see cref="PracticePlayer"/> and saved Practice replays in <see cref="ReplayPlayer"/>.
     /// </summary>
     internal partial class PracticeHudBadge : CompositeDrawable
@@ -528,12 +711,6 @@ namespace osu.Game.Screens.Play.Practice
 
             if (!isReplay && config.LoopSection)
                 parts.Add(config.LoopCount > 0 ? $"LOOP #{config.LoopCount + 1}" : "LOOP");
-
-            if (Math.Abs(config.PlaybackRate - 1.0) > 0.001)
-                parts.Add($"{config.PlaybackRate:0.00}x");
-
-            if (!isReplay && !config.NoFail)
-                parts.Add("HP FAIL");
 
             label.Text = string.Join("   ", parts);
         }

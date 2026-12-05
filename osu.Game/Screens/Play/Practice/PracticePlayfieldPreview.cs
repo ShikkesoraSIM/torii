@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Lines;
@@ -17,6 +18,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
+using osu.Game.Overlays;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osuTK;
@@ -24,20 +26,37 @@ using osuTK.Graphics;
 
 namespace osu.Game.Screens.Play.Practice
 {
+    public enum PracticePreviewViewMode
+    {
+        Start,
+        End,
+    }
+
     /// <summary>
-    /// Framed 4:3 (512x384) mini playfield preview showing the exact notes around the selected Practice StartTime.
-    /// Players can click any circle to snap StartTime directly to that hit object's timestamp.
+    /// Framed 4:3 (512x384) interactive mini playfield preview supporting both Start View (blue) and End View (orange),
+    /// click-to-snap on any circle, scroll-to-step, accurate curved slider rendering without followpoints,
+    /// and live animated + audio playback preview of the selected section.
     /// </summary>
     public partial class PracticePlayfieldPreview : CompositeDrawable
     {
         private const float playfield_width = 512f;
         private const float playfield_height = 384f;
-        private const int max_upcoming_objects = 12;
-        private const int max_preceding_context = 2;
+        private const int max_static_objects = 10;
+        private const double approach_window_ms = 620.0;
+        private const double post_hit_fade_ms = 240.0;
+        private const double max_preview_duration_ms = 4600.0;
+
+        [Resolved(CanBeNull = true)]
+        private MusicController? music { get; set; }
 
         private readonly LayoutValue rebuildLayout = new LayoutValue(Invalidation.DrawSize);
+        private readonly bool allowAudioPreview;
 
-        private Container canvas = null!;
+        private Container staticCanvas = null!;
+        private Container playbackCanvas = null!;
+        private Box playbackProgressFill = null!;
+        private OsuSpriteText viewBadgeText = null!;
+        private Container viewBadge = null!;
         private OsuSpriteText footerHint = null!;
 
         private IBeatmap? beatmap;
@@ -45,16 +64,33 @@ namespace osu.Game.Screens.Play.Practice
         private double endTime;
         private bool isolate;
         private double autoLeadInMs;
+        private PracticePreviewViewMode viewMode = PracticePreviewViewMode.Start;
+
+        // Live playback preview state
+        private bool isPlayingPreview;
+        private double previewWindowStart;
+        private double previewWindowEnd;
+        private double previewCurrentTime;
+        private bool usingMusicTrack;
+        private bool savedMusicWasPlaying;
+        private double savedMusicTime;
+        private readonly List<LivePreviewObject> liveObjects = new List<LivePreviewObject>();
+
+        public bool IsPlayingPreview => isPlayingPreview;
+        public PracticePreviewViewMode ViewMode => viewMode;
 
         public Action<double>? OnObjectSelected;
+        public Action<int>? OnScrollStep;
+        public Action<bool>? OnPreviewPlaybackStateChanged;
 
-        public PracticePlayfieldPreview()
+        public PracticePlayfieldPreview(bool allowAudioPreview = false)
         {
+            this.allowAudioPreview = allowAudioPreview;
             AddLayout(rebuildLayout);
             Masking = true;
-            CornerRadius = 8f;
-            BorderThickness = 1f;
-            BorderColour = PracticePalette.BorderSubtle;
+            CornerRadius = 9f;
+            BorderThickness = 1.2f;
+            BorderColour = PracticePalette.AccentStart.Opacity(0.45f);
         }
 
         [BackgroundDependencyLoader]
@@ -84,21 +120,88 @@ namespace osu.Game.Screens.Play.Practice
                     Width = 1f,
                     Colour = Color4.White.Opacity(0.045f),
                 },
-                canvas = new Container
+                staticCanvas = new Container
                 {
                     RelativeSizeAxes = Axes.Both,
-                    Padding = new MarginPadding(12f),
+                    Padding = new MarginPadding { Horizontal = 16f, Top = 18f, Bottom = 22f },
+                },
+                playbackCanvas = new Container
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Padding = new MarginPadding { Horizontal = 16f, Top = 18f, Bottom = 22f },
+                    Alpha = 0f,
+                },
+                // Bottom scrim so footer text never collides with circles
+                new Box
+                {
+                    Anchor = Anchor.BottomLeft,
+                    Origin = Anchor.BottomLeft,
+                    RelativeSizeAxes = Axes.X,
+                    Height = 20f,
+                    Colour = ColourInfo.GradientVertical(new Color4(9, 11, 17, 0), new Color4(9, 11, 17, 235)),
+                },
+                // Top-left crisp view mode badge ("START" blue / "END" orange)
+                viewBadge = new Container
+                {
+                    Anchor = Anchor.TopLeft,
+                    Origin = Anchor.TopLeft,
+                    Margin = new MarginPadding { Left = 6f, Top = 5f },
+                    AutoSizeAxes = Axes.Both,
+                    Masking = true,
+                    CornerRadius = 4f,
+                    BorderThickness = 1f,
+                    BorderColour = PracticePalette.AccentStart.Opacity(0.55f),
+                    Children = new Drawable[]
+                    {
+                        new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = new Color4(10, 13, 22, 215),
+                        },
+                        viewBadgeText = new OsuSpriteText
+                        {
+                            Text = "START",
+                            Font = OsuFont.Default.With(size: 8.5f, weight: FontWeight.Bold),
+                            Colour = PracticePalette.AccentStart,
+                            Margin = new MarginPadding { Horizontal = 5f, Vertical = 1.5f },
+                        },
+                    },
                 },
                 footerHint = new OsuSpriteText
                 {
                     Anchor = Anchor.BottomLeft,
                     Origin = Anchor.BottomLeft,
-                    Margin = new MarginPadding { Left = 6f, Bottom = 3f },
-                    Text = "Click a note to snap start",
+                    Margin = new MarginPadding { Left = 7f, Bottom = 4f },
+                    Text = "Click note to snap",
                     Font = OsuFont.Default.With(size: 9.5f, weight: FontWeight.Medium),
-                    Colour = Color4.White.Opacity(0.42f),
+                    Colour = Color4.White.Opacity(0.54f),
+                },
+                // Smooth live playback progress bar at the very bottom edge
+                playbackProgressFill = new Box
+                {
+                    Anchor = Anchor.BottomLeft,
+                    Origin = Anchor.BottomLeft,
+                    RelativeSizeAxes = Axes.X,
+                    Height = 2.2f,
+                    Width = 0f,
+                    Colour = PracticePalette.AccentStart,
+                    Alpha = 0f,
                 },
             };
+        }
+
+        public void SetViewMode(PracticePreviewViewMode mode)
+        {
+            if (viewMode == mode)
+                return;
+
+            bool wasPlaying = isPlayingPreview;
+            if (wasPlaying)
+                StopPreviewPlayback(restoreMusic: true);
+
+            viewMode = mode;
+            updateViewChrome();
+            rebuildLayout.Invalidate();
         }
 
         public void UpdatePreview(IBeatmap? targetBeatmap, double start, double end, bool isolateSection, double autoLeadInDurationMs)
@@ -109,7 +212,131 @@ namespace osu.Game.Screens.Play.Practice
             isolate = isolateSection;
             autoLeadInMs = autoLeadInDurationMs;
 
+            if (isPlayingPreview)
+                StopPreviewPlayback(restoreMusic: true);
+
+            updateViewChrome();
             rebuildLayout.Invalidate();
+        }
+
+        public void TogglePreviewPlayback()
+        {
+            if (isPlayingPreview)
+                StopPreviewPlayback(restoreMusic: true);
+            else
+                StartPreviewPlayback();
+        }
+
+        public void StartPreviewPlayback()
+        {
+            if (!IsLoaded || beatmap == null || beatmap.HitObjects.Count == 0)
+                return;
+
+            StopPreviewPlayback(restoreMusic: false);
+
+            double sectionSpan = Math.Max(1000.0, endTime - startTime);
+            double previewDur = Math.Min(max_preview_duration_ms, sectionSpan + 400.0);
+
+            if (viewMode == PracticePreviewViewMode.Start)
+            {
+                previewWindowStart = Math.Max(0, startTime - 350.0);
+                previewWindowEnd = Math.Min(endTime + 350.0, startTime + previewDur);
+            }
+            else
+            {
+                previewWindowEnd = endTime + 350.0;
+                previewWindowStart = Math.Max(Math.Max(0, startTime - 250.0), endTime - previewDur);
+            }
+
+            if (previewWindowEnd <= previewWindowStart + 300.0)
+                previewWindowEnd = previewWindowStart + 2500.0;
+
+            previewCurrentTime = previewWindowStart;
+            usingMusicTrack = false;
+
+            if (allowAudioPreview && music?.CurrentTrack != null && music.CurrentTrack.IsLoaded)
+            {
+                var track = music.CurrentTrack;
+                savedMusicWasPlaying = track.IsRunning;
+                savedMusicTime = track.CurrentTime;
+
+                music.SeekTo(previewWindowStart);
+                if (!track.IsRunning)
+                    music.Play();
+
+                usingMusicTrack = true;
+            }
+
+            buildPlaybackObjects();
+
+            isPlayingPreview = true;
+            staticCanvas.FadeTo(0.14f, 140, Easing.OutQuint);
+            playbackCanvas.FadeIn(140, Easing.OutQuint);
+            playbackProgressFill.Colour = activeAccent;
+            playbackProgressFill.Alpha = 0.92f;
+
+            OnPreviewPlaybackStateChanged?.Invoke(true);
+        }
+
+        public void StopPreviewPlayback(bool restoreMusic = true)
+        {
+            if (!isPlayingPreview)
+                return;
+
+            isPlayingPreview = false;
+
+            if (usingMusicTrack && music?.CurrentTrack != null)
+            {
+                if (restoreMusic)
+                {
+                    music.SeekTo(savedMusicTime);
+                    if (!savedMusicWasPlaying && music.CurrentTrack.IsRunning)
+                        music.TogglePause();
+                }
+
+                usingMusicTrack = false;
+            }
+
+            liveObjects.Clear();
+            playbackCanvas.Clear();
+            playbackCanvas.FadeOut(120, Easing.OutQuint);
+            staticCanvas.FadeIn(140, Easing.OutQuint);
+            playbackProgressFill.FadeOut(120);
+            playbackProgressFill.Width = 0f;
+
+            updateStaticFooter();
+            OnPreviewPlaybackStateChanged?.Invoke(false);
+        }
+
+        private Color4 activeAccent => viewMode == PracticePreviewViewMode.Start
+            ? PracticePalette.AccentStart
+            : PracticePalette.AccentEnd;
+
+        private void updateViewChrome()
+        {
+            if (!IsLoaded)
+                return;
+
+            Color4 accent = activeAccent;
+            BorderColour = accent.Opacity(0.50f);
+            viewBadge.BorderColour = accent.Opacity(0.55f);
+            viewBadgeText.Text = viewMode == PracticePreviewViewMode.Start ? "START VIEW" : "END VIEW";
+            viewBadgeText.Colour = accent;
+            playbackProgressFill.Colour = accent;
+        }
+
+        protected override bool OnScroll(ScrollEvent e)
+        {
+            if (Math.Abs(e.ScrollDelta.Y) > 0.01f && OnScrollStep != null)
+            {
+                int step = e.ScrollDelta.Y > 0 ? -1 : 1;
+                if (e.ShiftPressed)
+                    step *= 5;
+                OnScrollStep.Invoke(step);
+                return true;
+            }
+
+            return base.OnScroll(e);
         }
 
         protected override void Update()
@@ -118,120 +345,241 @@ namespace osu.Game.Screens.Play.Practice
 
             if (!rebuildLayout.IsValid)
             {
-                rebuildCanvas();
+                rebuildStaticCanvas();
                 rebuildLayout.Validate();
+            }
+
+            if (isPlayingPreview)
+                updatePlaybackFrame();
+        }
+
+        private void updatePlaybackFrame()
+        {
+            if (usingMusicTrack && music?.CurrentTrack != null && music.CurrentTrack.IsRunning)
+                previewCurrentTime = music.CurrentTrack.CurrentTime;
+            else
+                previewCurrentTime += Clock.ElapsedFrameTime;
+
+            if (previewCurrentTime >= previewWindowEnd || (usingMusicTrack && music?.CurrentTrack != null && !music.CurrentTrack.IsRunning))
+            {
+                StopPreviewPlayback(restoreMusic: true);
+                return;
+            }
+
+            float progress = (float)Math.Clamp((previewCurrentTime - previewWindowStart) / Math.Max(1.0, previewWindowEnd - previewWindowStart), 0.0, 1.0);
+            playbackProgressFill.Width = progress;
+            footerHint.Text = $"Playing · {PracticeSectionConfig.FormatTime(previewCurrentTime, showTenths: true)}";
+
+            foreach (var obj in liveObjects)
+                obj.UpdateAt(previewCurrentTime);
+        }
+
+        private void computeCanvasTransform(Container target, out float scale, out float offsetX, out float offsetY)
+        {
+            float w = Math.Max(1f, target.DrawWidth);
+            float h = Math.Max(1f, target.DrawHeight);
+            scale = Math.Min(w / playfield_width, h / playfield_height);
+            offsetX = (w - playfield_width * scale) * 0.5f;
+            offsetY = (h - playfield_height * scale) * 0.5f;
+        }
+
+        private static Vector2 mapToCanvas(Vector2 playfieldPos, float scale, float offsetX, float offsetY) => new Vector2(
+            offsetX + Math.Clamp(playfieldPos.X, 0f, playfield_width) * scale,
+            offsetY + Math.Clamp(playfieldPos.Y, 0f, playfield_height) * scale);
+
+        private void buildPlaybackObjects()
+        {
+            playbackCanvas.Clear();
+            liveObjects.Clear();
+
+            if (beatmap == null || beatmap.HitObjects.Count == 0 || playbackCanvas.DrawWidth <= 8f)
+                return;
+
+            computeCanvasTransform(playbackCanvas, out float scale, out float offsetX, out float offsetY);
+            Color4 accent = activeAccent;
+
+            double firstInSectionTime = startTime;
+            foreach (var h in beatmap.HitObjects)
+            {
+                if (h.StartTime >= startTime - 1.0)
+                {
+                    firstInSectionTime = h.StartTime;
+                    break;
+                }
+            }
+
+            double autoCutoff = autoLeadInMs > 0 ? firstInSectionTime + autoLeadInMs : double.NegativeInfinity;
+
+            var windowObjs = new List<HitObject>();
+            foreach (var h in beatmap.HitObjects)
+            {
+                if (h.StartTime < startTime - 1.0)
+                    continue;
+                if (isolate && h.StartTime > endTime + 1.0)
+                    break;
+                if (h.GetEndTime() < previewWindowStart - 100.0)
+                    continue;
+                if (h.StartTime > previewWindowEnd + approach_window_ms)
+                    break;
+
+                windowObjs.Add(h);
+            }
+
+            // Add in reverse so earlier notes render on top of later notes cleanly
+            for (int i = windowObjs.Count - 1; i >= 0; i--)
+            {
+                var h = windowObjs[i];
+                bool isAuto = autoLeadInMs > 0 && h.StartTime < autoCutoff;
+                Color4 noteColour = isAuto ? PracticePalette.AccentLoop : accent;
+
+                Vector2 headPos = h is IHasPosition pos
+                    ? mapToCanvas(pos.Position, scale, offsetX, offsetY)
+                    : new Vector2(playbackCanvas.DrawWidth * 0.5f, playbackCanvas.DrawHeight * 0.5f);
+
+                var liveObj = new LivePreviewObject(h, headPos, noteColour, isAuto, scale, offsetX, offsetY);
+                liveObjects.Add(liveObj);
+                playbackCanvas.Add(liveObj);
             }
         }
 
-        private void rebuildCanvas()
+        private string lastStaticFooter = "Click note to snap";
+
+        private void updateStaticFooter()
+        {
+            if (IsLoaded)
+                footerHint.Text = lastStaticFooter;
+        }
+
+        private void rebuildStaticCanvas()
         {
             if (!IsLoaded)
                 return;
 
-            canvas.Clear();
+            staticCanvas.Clear();
+            updateViewChrome();
 
-            if (beatmap == null || beatmap.HitObjects.Count == 0 || canvas.DrawWidth <= 8f || canvas.DrawHeight <= 8f)
+            if (beatmap == null || beatmap.HitObjects.Count == 0 || staticCanvas.DrawWidth <= 8f || staticCanvas.DrawHeight <= 8f)
             {
-                footerHint.Text = "No notes available";
+                lastStaticFooter = "No notes available";
+                updateStaticFooter();
                 return;
             }
 
             var all = beatmap.HitObjects;
+            var slice = new List<(HitObject Obj, int GlobalIndex, int OrderIndex, bool IsAnchor, bool IsAuto, Vector2 CanvasPos)>();
+            computeCanvasTransform(staticCanvas, out float scale, out float offsetX, out float offsetY);
+            bool has2D = all[0] is IHasPosition;
 
-            // Find index of first hit object >= startTime.
-            int firstIdx = all.Count - 1;
-            for (int i = 0; i < all.Count; i++)
+            int anchorGlobalIdx = 0;
+            double anchorTime = startTime;
+
+            if (viewMode == PracticePreviewViewMode.Start)
             {
-                if (all[i].StartTime >= startTime - 1.0)
+                // Find first hit object >= startTime
+                int firstIdx = all.Count - 1;
+                for (int i = 0; i < all.Count; i++)
                 {
-                    firstIdx = i;
-                    break;
+                    if (all[i].StartTime >= startTime - 1.0)
+                    {
+                        firstIdx = i;
+                        break;
+                    }
                 }
-            }
 
-            int windowStart = Math.Max(0, firstIdx - max_preceding_context);
-            int windowEnd = Math.Min(all.Count - 1, firstIdx + max_upcoming_objects - 1);
+                anchorGlobalIdx = firstIdx;
+                anchorTime = all[firstIdx].StartTime;
+                double autoCutoff = autoLeadInMs > 0 ? anchorTime + autoLeadInMs : double.NegativeInfinity;
 
-            double firstStartTime = all[firstIdx].StartTime;
-            double autoCutoffTime = autoLeadInMs > 0 ? firstStartTime + autoLeadInMs : double.NegativeInfinity;
+                int windowEnd = Math.Min(all.Count - 1, firstIdx + max_static_objects - 1);
 
-            // Determine exact first manual hit object index (always leaving at least 1 manual note if possible).
-            int firstManualRel = 0;
-            if (autoLeadInMs > 0)
-            {
+                int firstManualRel = 0;
+                if (autoLeadInMs > 0)
+                {
+                    for (int i = firstIdx; i <= windowEnd; i++)
+                    {
+                        if (all[i].StartTime < autoCutoff && i < all.Count - 1)
+                            firstManualRel = (i - firstIdx) + 1;
+                        else
+                            break;
+                    }
+                }
+
                 for (int i = firstIdx; i <= windowEnd; i++)
                 {
-                    if (all[i].StartTime < autoCutoffTime && i < all.Count - 1)
-                        firstManualRel = (i - firstIdx) + 1;
-                    else
+                    var h = all[i];
+                    int rel = i - firstIdx;
+
+                    if (rel > 0 && isolate && h.StartTime > endTime + 1.0)
                         break;
+
+                    bool isAuto = autoLeadInMs > 0 && rel < firstManualRel;
+                    bool isAnchor = rel == firstManualRel;
+
+                    Vector2 pos = has2D && h is IHasPosition p
+                        ? mapToCanvas(p.Position, scale, offsetX, offsetY)
+                        : new Vector2((windowEnd > firstIdx ? rel / (float)(windowEnd - firstIdx) : 0.5f) * staticCanvas.DrawWidth, staticCanvas.DrawHeight * 0.5f);
+
+                    slice.Add((h, i, rel - firstManualRel, isAnchor, isAuto, pos));
                 }
+
+                lastStaticFooter = autoLeadInMs > 0
+                    ? $"#{anchorGlobalIdx + 1} · Auto {PracticeSectionConfig.FormatWarmupSeconds(autoLeadInMs)} · Click to snap"
+                    : $"#{anchorGlobalIdx + 1} · {PracticeSectionConfig.FormatTime(anchorTime, showTenths: true)} · Click to snap";
             }
-
-            var slice = new List<(HitObject Obj, int GlobalIndex, int RelFromStart, Vector2 NormPos)>();
-            bool has2D = all[firstIdx] is IHasPosition;
-
-            for (int i = windowStart; i <= windowEnd; i++)
+            else
             {
-                var h = all[i];
-                int rel = i - firstIdx;
-
-                if (rel > 0 && isolate && h.StartTime > endTime)
-                    break;
-
-                Vector2 normPos;
-                if (has2D && h is IHasPosition pos)
+                // End View: find last hit object <= endTime
+                int lastIdx = 0;
+                for (int i = all.Count - 1; i >= 0; i--)
                 {
-                    normPos = new Vector2(
-                        Math.Clamp(pos.Position.X / playfield_width, 0f, 1f),
-                        Math.Clamp(pos.Position.Y / playfield_height, 0f, 1f)
-                    );
-                }
-                else
-                {
-                    float tFrac = windowEnd > windowStart ? (i - windowStart) / (float)(windowEnd - windowStart) : 0.5f;
-                    normPos = new Vector2(tFrac, 0.5f);
+                    if (all[i].StartTime <= endTime + 1.0)
+                    {
+                        lastIdx = i;
+                        break;
+                    }
                 }
 
-                slice.Add((h, i, rel, normPos));
+                anchorGlobalIdx = lastIdx;
+                anchorTime = all[lastIdx].StartTime;
+
+                int windowStart = Math.Max(0, lastIdx - max_static_objects + 1);
+                for (int i = windowStart; i <= lastIdx; i++)
+                {
+                    var h = all[i];
+                    if (h.StartTime < startTime - 1.0 && i < lastIdx)
+                        continue;
+
+                    int distFromEnd = lastIdx - i; // 0 = the ending note
+                    bool isAnchor = i == lastIdx;
+
+                    Vector2 pos = has2D && h is IHasPosition p
+                        ? mapToCanvas(p.Position, scale, offsetX, offsetY)
+                        : new Vector2((lastIdx > windowStart ? (i - windowStart) / (float)(lastIdx - windowStart) : 0.5f) * staticCanvas.DrawWidth, staticCanvas.DrawHeight * 0.5f);
+
+                    slice.Add((h, i, distFromEnd, isAnchor, false, pos));
+                }
+
+                lastStaticFooter = $"End #{anchorGlobalIdx + 1} · {PracticeSectionConfig.FormatTime(anchorTime, showTenths: true)} · Click to snap";
             }
+
+            updateStaticFooter();
 
             if (slice.Count == 0)
-            {
-                footerHint.Text = "No notes in window";
                 return;
-            }
 
-            footerHint.Text = autoLeadInMs > 0
-                ? $"#{firstIdx + 1} · Auto {PracticeSectionConfig.FormatWarmupSeconds(autoLeadInMs)} · Click to snap"
-                : $"#{firstIdx + 1} · {PracticeSectionConfig.FormatTime(firstStartTime, showTenths: true)} · Click to snap";
-
-            float w = canvas.DrawWidth;
-            float hCanvas = canvas.DrawHeight;
-
-            // Preserve true 4:3 playfield aspect ratio inside the canvas so slider curves never stretch.
-            float scale = Math.Min(w / playfield_width, hCanvas / playfield_height);
-            float offsetX = (w - playfield_width * scale) * 0.5f;
-            float offsetY = (hCanvas - playfield_height * scale) * 0.5f;
-
-            Vector2 toCanvas(Vector2 playfieldPos) => new Vector2(
-                offsetX + Math.Clamp(playfieldPos.X, 0f, playfield_width) * scale,
-                offsetY + Math.Clamp(playfieldPos.Y, 0f, playfield_height) * scale);
-
-            // 1. Slider body previews (clean smooth curves anchored accurately via PositionInBoundingBox, NO followpoints)
+            // 1. Render curved slider bodies accurately via PositionInBoundingBox (NO followpoints)
             for (int idx = slice.Count - 1; idx >= 0; idx--)
             {
                 var item = slice[idx];
                 if (item.Obj is IHasPath hasPath && item.Obj is IHasPosition hasPos && hasPath.Path != null)
                 {
-                    Color4 sliderColour = getNoteColour(item.RelFromStart, firstManualRel, out float sAlpha);
+                    Color4 sliderColour = getNoteColour(item.OrderIndex, item.IsAnchor, item.IsAuto, out float sAlpha);
                     const int samples = 24;
                     var pts = new Vector2[samples + 1];
 
                     for (int s = 0; s <= samples; s++)
-                        pts[s] = toCanvas(hasPos.Position + hasPath.Path.PositionAt(s / (float)samples));
+                        pts[s] = mapToCanvas(hasPos.Position + hasPath.Path.PositionAt(s / (float)samples), scale, offsetX, offsetY);
 
-                    // Skip degenerate zero-length slider paths
                     if ((pts[samples] - pts[0]).LengthSquared < 1f)
                         continue;
 
@@ -240,7 +588,7 @@ namespace osu.Game.Screens.Play.Practice
                         Anchor = Anchor.TopLeft,
                         Origin = Anchor.TopLeft,
                         PathRadius = 6.2f,
-                        Colour = sliderColour.Opacity(sAlpha * 0.55f),
+                        Colour = sliderColour.Opacity(sAlpha * 0.60f),
                     };
 
                     var fillPath = new SmoothPath
@@ -257,18 +605,16 @@ namespace osu.Game.Screens.Play.Practice
                         fillPath.AddVertex(pts[s]);
                     }
 
-                    // PositionInBoundingBox(Zero) returns -vertexBounds.TopLeft, so negating places vertex (pts[0]) at exact pts[0].
                     borderPath.Position = -borderPath.PositionInBoundingBox(Vector2.Zero);
                     fillPath.Position = -fillPath.PositionInBoundingBox(Vector2.Zero);
 
-                    canvas.Add(borderPath);
-                    canvas.Add(fillPath);
+                    staticCanvas.Add(borderPath);
+                    staticCanvas.Add(fillPath);
 
-                    // Clean tail cap dot (and subtle repeat indicator for reverse sliders)
                     int repeats = item.Obj is IHasRepeats hasRepeats ? hasRepeats.RepeatCount : 0;
                     if (repeats > 0)
                     {
-                        canvas.Add(new Container
+                        staticCanvas.Add(new Container
                         {
                             Anchor = Anchor.TopLeft,
                             Origin = Anchor.Centre,
@@ -295,81 +641,271 @@ namespace osu.Game.Screens.Play.Practice
                     }
                     else
                     {
-                        canvas.Add(new Circle
+                        staticCanvas.Add(new Circle
                         {
                             Anchor = Anchor.TopLeft,
                             Origin = Anchor.Centre,
                             Position = pts[samples],
                             Size = new Vector2(4.2f),
-                            Colour = sliderColour.Opacity(sAlpha * 0.72f),
+                            Colour = sliderColour.Opacity(sAlpha * 0.78f),
                         });
                     }
                 }
             }
 
-            // 2. Draw clickable note markers in reverse order so the primary start note sits cleanly on top
-            for (int idx = slice.Count - 1; idx >= 0; idx--)
+            // 2. Render clickable note circles (anchor note always on top!)
+            // In Start View: reverse order so first note sits on top. In End View: forward order so final orange End note sits on top!
+            int startIdxLoop = viewMode == PracticePreviewViewMode.Start ? slice.Count - 1 : 0;
+            int stepLoop = viewMode == PracticePreviewViewMode.Start ? -1 : 1;
+
+            for (int idx = startIdxLoop; idx >= 0 && idx < slice.Count; idx += stepLoop)
             {
                 var item = slice[idx];
-                Color4 colour = getNoteColour(item.RelFromStart, firstManualRel, out float alpha);
-                bool isPrimaryStart = item.RelFromStart == firstManualRel;
-                bool isAutoNote = autoLeadInMs > 0 && item.RelFromStart >= 0 && item.RelFromStart < firstManualRel;
+                Color4 colour = getNoteColour(item.OrderIndex, item.IsAnchor, item.IsAuto, out float alpha);
 
                 string badgeText;
-                if (item.RelFromStart < 0)
-                    badgeText = $"{item.RelFromStart}";
-                else if (isAutoNote)
+                if (item.IsAuto)
                     badgeText = "A";
+                else if (viewMode == PracticePreviewViewMode.Start)
+                    badgeText = $"{item.OrderIndex + 1}";
                 else
-                    badgeText = $"{item.RelFromStart - firstManualRel + 1}";
-
-                Vector2 markerPos = has2D && item.Obj is IHasPosition objPos
-                    ? toCanvas(objPos.Position)
-                    : new Vector2(item.NormPos.X * w, item.NormPos.Y * hCanvas);
+                    badgeText = item.IsAnchor ? "E" : $"-{item.OrderIndex}";
 
                 double capturedTime = item.Obj.StartTime;
+                string actionVerb = viewMode == PracticePreviewViewMode.Start ? "Snap Start" : "Snap End";
+
                 var marker = new PlayfieldNoteMarker(
                     badgeText,
                     colour,
                     alpha,
-                    isPrimaryStart,
-                    isAutoNote,
-                    $"Snap start to #{item.GlobalIndex + 1} ({PracticeSectionConfig.FormatTime(capturedTime, showTenths: true)})",
+                    item.IsAnchor,
+                    item.IsAuto,
+                    $"{actionVerb} to #{item.GlobalIndex + 1} ({PracticeSectionConfig.FormatTime(capturedTime, showTenths: true)})",
                     () => OnObjectSelected?.Invoke(capturedTime))
                 {
                     Anchor = Anchor.TopLeft,
                     Origin = Anchor.Centre,
-                    Position = markerPos,
+                    Position = item.CanvasPos,
                 };
 
-                canvas.Add(marker);
+                staticCanvas.Add(marker);
             }
         }
 
-        private Color4 getNoteColour(int relFromStart, int firstManualRel, out float alpha)
+        private Color4 getNoteColour(int orderDist, bool isAnchor, bool isAuto, out float alpha)
         {
-            if (relFromStart < 0)
+            if (isAuto)
             {
-                alpha = 0.28f;
-                return Color4.White;
-            }
-
-            if (autoLeadInMs > 0 && relFromStart < firstManualRel)
-            {
-                // Dimmed ghosted appearance matching how Auto 3s notes render in gameplay
                 alpha = 0.45f;
                 return PracticePalette.AccentLoop;
             }
 
-            if (relFromStart == firstManualRel)
+            Color4 accent = activeAccent;
+
+            if (isAnchor)
             {
                 alpha = 1.0f;
-                return PracticePalette.AccentStart;
+                return accent;
             }
 
-            int stepsAhead = relFromStart - firstManualRel;
-            alpha = Math.Clamp(0.84f - stepsAhead * 0.055f, 0.36f, 0.84f);
-            return Color4Extensions.FromHex("#CBD5E1");
+            int dist = Math.Abs(orderDist);
+            alpha = Math.Clamp(0.84f - dist * 0.065f, 0.34f, 0.84f);
+            // Gently tint all notes in the active view's signature color (blue for Start View, orange for End View)
+            return viewMode == PracticePreviewViewMode.Start
+                ? Color4Extensions.FromHex("#7DD3FC")
+                : Color4Extensions.FromHex("#FDBA74");
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            StopPreviewPlayback(restoreMusic: true);
+            base.Dispose(isDisposing);
+        }
+
+        /// <summary>
+        /// Animated hit object rendered during live Preview Playback (approach circle + hit flash + moving slider ball).
+        /// </summary>
+        private partial class LivePreviewObject : CompositeDrawable
+        {
+            private readonly HitObject hitObject;
+            private readonly double startTime;
+            private readonly double endTime;
+            private readonly Color4 colour;
+            private readonly bool isAuto;
+            private readonly float scale;
+            private readonly float offsetX;
+            private readonly float offsetY;
+            private readonly IHasPath? hasPath;
+            private readonly Vector2 headPlayfieldPos;
+            private readonly int repeatCount;
+
+            private Container bodyContainer = null!;
+            private CircularContainer approachRing = null!;
+            private Circle? sliderBall;
+
+            public LivePreviewObject(HitObject hitObject, Vector2 headCanvasPos, Color4 colour, bool isAuto, float scale, float offsetX, float offsetY)
+            {
+                this.hitObject = hitObject;
+                startTime = hitObject.StartTime;
+                endTime = hitObject.GetEndTime();
+                this.colour = colour;
+                this.isAuto = isAuto;
+                this.scale = scale;
+                this.offsetX = offsetX;
+                this.offsetY = offsetY;
+
+                hasPath = hitObject as IHasPath;
+                headPlayfieldPos = hitObject is IHasPosition pos ? pos.Position : Vector2.Zero;
+                repeatCount = hitObject is IHasRepeats rep ? rep.RepeatCount : 0;
+
+                RelativeSizeAxes = Axes.Both;
+                Alpha = 0f;
+
+                if (hasPath?.Path != null)
+                {
+                    const int samples = 20;
+                    var pts = new Vector2[samples + 1];
+                    for (int s = 0; s <= samples; s++)
+                        pts[s] = mapToCanvas(headPlayfieldPos + hasPath.Path.PositionAt(s / (float)samples), scale, offsetX, offsetY);
+
+                    if ((pts[samples] - pts[0]).LengthSquared >= 1f)
+                    {
+                        var pathBorder = new SmoothPath
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopLeft,
+                            PathRadius = 6.2f,
+                            Colour = colour.Opacity(0.75f),
+                        };
+                        var pathFill = new SmoothPath
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.TopLeft,
+                            PathRadius = 4.6f,
+                            Colour = new Color4(18, 22, 34, 235),
+                        };
+
+                        for (int s = 0; s <= samples; s++)
+                        {
+                            pathBorder.AddVertex(pts[s]);
+                            pathFill.AddVertex(pts[s]);
+                        }
+
+                        pathBorder.Position = -pathBorder.PositionInBoundingBox(Vector2.Zero);
+                        pathFill.Position = -pathFill.PositionInBoundingBox(Vector2.Zero);
+
+                        AddInternal(pathBorder);
+                        AddInternal(pathFill);
+
+                        AddInternal(sliderBall = new Circle
+                        {
+                            Anchor = Anchor.TopLeft,
+                            Origin = Anchor.Centre,
+                            Position = headCanvasPos,
+                            Size = new Vector2(10f),
+                            Colour = Color4.White,
+                            Alpha = 0f,
+                        });
+                    }
+                }
+
+                AddInternal(bodyContainer = new Container
+                {
+                    Anchor = Anchor.TopLeft,
+                    Origin = Anchor.Centre,
+                    Position = headCanvasPos,
+                    Size = new Vector2(17f),
+                    Children = new Drawable[]
+                    {
+                        new CircularContainer
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            RelativeSizeAxes = Axes.Both,
+                            Masking = true,
+                            BorderThickness = 2f,
+                            BorderColour = colour,
+                            Child = new Box
+                            {
+                                RelativeSizeAxes = Axes.Both,
+                                Colour = colour.Opacity(0.35f),
+                            },
+                        },
+                        approachRing = new CircularContainer
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            Size = new Vector2(17f),
+                            Masking = true,
+                            BorderThickness = 1.4f,
+                            BorderColour = colour.Lighten(0.25f),
+                            Child = new Box
+                            {
+                                RelativeSizeAxes = Axes.Both,
+                                Alpha = 0f,
+                            },
+                        },
+                    },
+                });
+            }
+
+            public void UpdateAt(double time)
+            {
+                double untilHit = startTime - time;
+                double afterEnd = time - endTime;
+
+                if (untilHit > approach_window_ms || afterEnd > post_hit_fade_ms)
+                {
+                    Alpha = 0f;
+                    return;
+                }
+
+                float maxAlpha = isAuto ? 0.45f : 1.0f;
+
+                if (untilHit > 0)
+                {
+                    // Approaching
+                    float t = (float)(1.0 - untilHit / approach_window_ms);
+                    Alpha = Math.Clamp(t * 1.4f, 0f, 1f) * maxAlpha;
+                    approachRing.Alpha = 0.85f;
+                    approachRing.Scale = new Vector2(1.0f + (1.0f - t) * 1.45f);
+                    bodyContainer.Scale = Vector2.One;
+                    if (sliderBall != null)
+                        sliderBall.Alpha = 0f;
+                }
+                else if (time <= endTime)
+                {
+                    // Active slider span
+                    Alpha = maxAlpha;
+                    approachRing.Alpha = 0f;
+                    bodyContainer.Scale = Vector2.One;
+
+                    if (sliderBall != null && hasPath?.Path != null)
+                    {
+                        double spanCount = repeatCount + 1;
+                        double duration = Math.Max(1.0, endTime - startTime);
+                        double totalProgress = Math.Clamp((time - startTime) / duration, 0.0, 1.0) * spanCount;
+                        int spanIdx = (int)Math.Min(repeatCount, Math.Floor(totalProgress));
+                        double spanFrac = totalProgress - spanIdx;
+                        if (spanIdx % 2 == 1)
+                            spanFrac = 1.0 - spanFrac;
+
+                        Vector2 ballPos = headPlayfieldPos + hasPath.Path.PositionAt(Math.Clamp(spanFrac, 0.0, 1.0));
+                        sliderBall.Position = mapToCanvas(ballPos, scale, offsetX, offsetY);
+                        sliderBall.Alpha = 1f;
+                    }
+                }
+                else
+                {
+                    // Hit pop & fade out
+                    float fade = (float)Math.Clamp(1.0 - afterEnd / post_hit_fade_ms, 0.0, 1.0);
+                    Alpha = fade * maxAlpha;
+                    approachRing.Alpha = 0f;
+                    bodyContainer.Scale = new Vector2(1.0f + (1.0f - fade) * 0.25f);
+                    if (sliderBall != null)
+                        sliderBall.Alpha = fade;
+                }
+            }
         }
 
         private partial class PlayfieldNoteMarker : OsuClickableContainer, IHasTooltip
@@ -400,7 +936,7 @@ namespace osu.Game.Screens.Play.Practice
                 this.isAuto = isAuto;
                 TooltipText = tooltip;
 
-                float diameter = isPrimary ? 19f : (isAuto ? 17f : 15f);
+                float diameter = isPrimary ? 19f : (isAuto ? 16f : 15f);
                 Size = new Vector2(diameter);
                 Action = onClick;
             }
@@ -411,7 +947,6 @@ namespace osu.Game.Screens.Play.Practice
                 Alpha = baseAlpha;
                 Children = new Drawable[]
                 {
-                    // Subtle dark shadow behind each note marker so overlapping streams/stacks stay readable
                     new Circle
                     {
                         Anchor = Anchor.Centre,
@@ -432,7 +967,7 @@ namespace osu.Game.Screens.Play.Practice
                         Origin = Anchor.Centre,
                         RelativeSizeAxes = Axes.Both,
                         Masking = true,
-                        BorderThickness = isPrimary ? 1.8f : 1.2f,
+                        BorderThickness = isPrimary ? 1.8f : 1.25f,
                         BorderColour = colour,
                         Children = new Drawable[]
                         {
@@ -447,7 +982,7 @@ namespace osu.Game.Screens.Play.Practice
                                 Origin = Anchor.Centre,
                                 Text = label,
                                 Font = OsuFont.Default.With(size: isPrimary ? 9.5f : 8.5f, weight: FontWeight.Bold),
-                                Colour = isPrimary ? Color4.White : colour.Lighten(0.15f),
+                                Colour = isPrimary ? Color4.White : colour.Lighten(0.18f),
                             },
                         },
                     },
@@ -466,7 +1001,7 @@ namespace osu.Game.Screens.Play.Practice
             {
                 this.FadeTo(baseAlpha, 120, Easing.OutQuint);
                 this.ScaleTo(1f, 120, Easing.OutQuint);
-                outerRing.FadeColour(colour.Opacity(isPrimary ? 0.34f : 0f), 120);
+                outerRing.FadeColour(colour.Opacity(isPrimary ? 0.36f : 0f), 120);
                 base.OnHoverLost(e);
             }
         }
