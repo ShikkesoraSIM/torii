@@ -49,6 +49,7 @@ using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play.Ghost;
+using osu.Game.Screens.Play.Practice;
 using osu.Game.Screens.Footer;
 using osu.Game.Screens.Select.Filter;
 using osu.Game.Screens.Menu;
@@ -1537,6 +1538,19 @@ namespace osu.Game.Screens.Select
             // global leaderboard has to be downloaded first and the loading screen is
             // the right place for the player to wait for that.
             this.Push(new GhostRacePlayerLoader(new GhostRaceState(score)));
+        }
+
+        bool ISongSelect.CanPractice => ((ISongSelect)this).CanPresentScore;
+
+        void ISongSelect.StartPractice(PracticeSectionConfig config)
+        {
+            if (!this.IsCurrentScreen() || !((ISongSelect)this).CanPractice)
+                return;
+
+            if (Beatmap.Value is DummyWorkingBeatmap)
+                return;
+
+            this.Push(new PracticePlayerLoader(config));
         }
 
         bool ISongSelect.CanPresentScore => true;

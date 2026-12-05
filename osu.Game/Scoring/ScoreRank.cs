@@ -8,6 +8,12 @@ namespace osu.Game.Scoring
 {
     public enum ScoreRank
     {
+        /// <summary>
+        /// Torii Practice Mode grade (unsubmitted local practice replay).
+        /// Ordered below <see cref="F"/> so normal grade filters and highest-rank checks ignore practice runs.
+        /// </summary>
+        P = -2,
+
         // TODO: Localisable?
         F = -1,
 

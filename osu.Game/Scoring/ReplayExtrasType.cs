@@ -13,5 +13,10 @@ namespace osu.Game.Scoring
         /// Where the player's head, controllers and game panel were over a play in VR.
         /// </summary>
         VRTracking = 1,
+
+        /// <summary>
+        /// Section bounds and practice settings for a saved Torii Practice Mode replay.
+        /// </summary>
+        PracticeSession = 2,
     }
 }

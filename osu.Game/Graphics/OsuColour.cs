@@ -418,6 +418,9 @@ namespace osu.Game.Graphics
                 case ScoreRank.D:
                     return Color4Extensions.FromHex(@"ff5a5a");
 
+                case ScoreRank.P:
+                    return Color4Extensions.FromHex(@"38bdf8");
+
                 case ScoreRank.F:
                 default:
                     return Color4Extensions.FromHex(@"3f3f3f");
