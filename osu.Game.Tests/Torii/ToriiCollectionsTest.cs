@@ -8,6 +8,7 @@ using System.Text;
 using NUnit.Framework;
 using osu.Game.Collections;
 using osu.Game.Online.API.Requests;
+using osu.Game.Overlays.Collections;
 
 namespace osu.Game.Tests.Torii
 {
@@ -98,6 +99,35 @@ namespace osu.Game.Tests.Torii
             Assert.That(owned.Owns(new APIToriiCollectionItem { Md5Hash = "ABC123", BeatmapSetId = 0 }), Is.True);
             Assert.That(owned.Owns(new APIToriiCollectionItem { Md5Hash = "other", BeatmapSetId = 7777 }), Is.True);
             Assert.That(owned.Owns(new APIToriiCollectionItem { Md5Hash = "missing", BeatmapSetId = 9999 }), Is.False);
+        }
+
+        [Test]
+        public void TestBeatmapSetGroupingCollapsesMultiDiffSetsAndComputesStarRange()
+        {
+            var items = new List<APIToriiCollectionItem>
+            {
+                new APIToriiCollectionItem { BeatmapSetId = 931452, Artist = "HAG", Title = "Colorful", Version = "Extra", Stars = 5.39, Bpm = 192 },
+                new APIToriiCollectionItem { BeatmapSetId = 931452, Artist = "HAG", Title = "Colorful", Version = "Muzukashii", Stars = 3.20, Bpm = 192 },
+                new APIToriiCollectionItem { BeatmapSetId = 931452, Artist = "HAG", Title = "Colorful", Version = "Extreme", Stars = 6.05, Bpm = 192 },
+                new APIToriiCollectionItem { BeatmapSetId = 1073074, Artist = "xi", Title = "Freedom Dive", Version = "4D", Stars = 7.45, Bpm = 222 },
+                new APIToriiCollectionItem { BeatmapSetId = 0, Md5Hash = "deadbeef", Title = "", Stars = 0 },
+            };
+
+            var groups = ToriiBeatmapSetGroup.GroupItemsBySet(items);
+
+            Assert.That(groups, Has.Count.EqualTo(3));
+            Assert.That(groups[0].BeatmapSetId, Is.EqualTo(931452));
+            Assert.That(groups[0].Items, Has.Count.EqualTo(3));
+            Assert.That(groups[0].MinStars, Is.EqualTo(3.20).Within(0.01));
+            Assert.That(groups[0].MaxStars, Is.EqualTo(6.05).Within(0.01));
+
+            Assert.That(groups[1].BeatmapSetId, Is.EqualTo(1073074));
+            Assert.That(groups[1].Items, Has.Count.EqualTo(1));
+            Assert.That(groups[1].MinStars, Is.EqualTo(7.45).Within(0.01));
+            Assert.That(groups[1].MaxStars, Is.EqualTo(7.45).Within(0.01));
+
+            Assert.That(groups[2].BeatmapSetId, Is.EqualTo(0));
+            Assert.That(groups[2].Items, Has.Count.EqualTo(1));
         }
 
         private static void writeOsuString(BinaryWriter writer, string value)

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using osu.Framework.Allocation;
@@ -32,13 +33,14 @@ namespace osu.Game.Overlays.Collections
 {
     internal static class ToriiCollectionsPalette
     {
-        // Matches PointsEarnedCard dark frosted glass material.
+        // Matches PointsEarnedCard dark frosted glass material with clean circular corners.
         public static readonly Color4 GlassTint = new Color4(12, 14, 22, 210);
         public static readonly Color4 ModalGlassTint = new Color4(10, 12, 20, 228);
         public const float GlassBlurSigma = 3.5f;
-        public const float CornerPanel = 16f;
-        public const float CornerCard = 12f;
+        public const float CornerPanel = 14f;
+        public const float CornerCard = 10f;
         public const float CornerControl = 8f;
+        public const float Smoothness = 1.5f;
 
         // Translucent frosted layers stacked on top of GlassBackdrop.
         public static readonly Color4 SurfacePanel = Color4.White.Opacity(0.035f);
@@ -400,6 +402,310 @@ namespace osu.Game.Overlays.Collections
     }
 
     /// <summary>
+    /// Reusable lightweight Apple-like motion primitives (pure GPU transforms, zero framebuffers).
+    /// </summary>
+    internal static class ToriiCollectionsMotion
+    {
+        public static void AnimateViewEnter(Drawable view, bool forward = true)
+        {
+            view.Anchor = Anchor.Centre;
+            view.Origin = Anchor.Centre;
+            view.FadeInFromZero(190, Easing.OutQuint);
+            view.ScaleTo(forward ? 0.978f : 1.014f).ScaleTo(1f, 260, Easing.OutExpo);
+            view.MoveToY(forward ? 10f : -6f).MoveToY(0f, 260, Easing.OutExpo);
+        }
+
+        public static void AnimateModalEnter(Drawable backdrop, Drawable card)
+        {
+            backdrop.FadeInFromZero(160, Easing.OutQuint);
+            card.FadeInFromZero(170, Easing.OutQuint);
+            card.ScaleTo(0.955f).ScaleTo(1f, 250, Easing.OutExpo);
+        }
+    }
+
+    /// <summary>
+    /// Groups multiple difficulties belonging to the same beatmapset into a single row with min/max SR bounds.
+    /// </summary>
+    internal sealed class ToriiBeatmapSetGroup
+    {
+        public int BeatmapSetId { get; }
+        public List<APIToriiCollectionItem> Items { get; }
+        public APIToriiCollectionItem Primary { get; }
+        public double MinStars { get; }
+        public double MaxStars { get; }
+        public double Bpm { get; }
+
+        public ToriiBeatmapSetGroup(int beatmapSetId, List<APIToriiCollectionItem> items)
+        {
+            BeatmapSetId = beatmapSetId;
+            Items = items.OrderBy(i => i.Stars).ThenBy(i => i.Version, StringComparer.OrdinalIgnoreCase).ToList();
+            Primary = Items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Title)) ?? Items[0];
+
+            var rated = Items.Where(i => i.Stars > 0).Select(i => i.Stars).ToList();
+            MinStars = rated.Count > 0 ? rated.Min() : 0;
+            MaxStars = rated.Count > 0 ? rated.Max() : 0;
+            Bpm = Items.Where(i => i.Bpm >= 20 && i.Bpm <= 1000).Select(i => i.Bpm).FirstOrDefault();
+        }
+
+        public static List<ToriiBeatmapSetGroup> GroupItemsBySet(IReadOnlyList<APIToriiCollectionItem> items)
+        {
+            var result = new List<ToriiBeatmapSetGroup>();
+            var setBuckets = new Dictionary<int, List<APIToriiCollectionItem>>();
+            var orderedEntries = new List<(int SetId, APIToriiCollectionItem? Single)>();
+
+            foreach (var item in items)
+            {
+                if (item.BeatmapSetId > 0)
+                {
+                    if (!setBuckets.TryGetValue(item.BeatmapSetId, out var bucket))
+                    {
+                        bucket = new List<APIToriiCollectionItem>();
+                        setBuckets[item.BeatmapSetId] = bucket;
+                        orderedEntries.Add((item.BeatmapSetId, null));
+                    }
+                    bucket.Add(item);
+                }
+                else
+                {
+                    orderedEntries.Add((0, item));
+                }
+            }
+
+            foreach (var (setId, single) in orderedEntries)
+            {
+                if (setId > 0)
+                    result.Add(new ToriiBeatmapSetGroup(setId, setBuckets[setId]));
+                else if (single != null)
+                    result.Add(new ToriiBeatmapSetGroup(0, new List<APIToriiCollectionItem> { single }));
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Multiplayer-lounge inspired dual star-rating "yin-yang" capsule adapted to Torii dark glass.
+    /// Renders a clean single pill for 1 difficulty, or an interlocking dual-colour range pill for multi-diff sets.
+    /// </summary>
+    internal partial class ToriiStarRatingRangePill : CompositeDrawable
+    {
+        private readonly double minStars;
+        private readonly double maxStars;
+        private readonly float height;
+
+        public ToriiStarRatingRangePill(double minStars, double maxStars, float height = 22f)
+        {
+            this.minStars = minStars;
+            this.maxStars = maxStars;
+            this.height = height;
+            AutoSizeAxes = Axes.X;
+            Height = height;
+        }
+
+        [BackgroundDependencyLoader]
+        private void load(OsuColour colours)
+        {
+            if (maxStars <= 0)
+            {
+                InternalChild = createSingleCapsule("--", Color4.White.Opacity(0.08f), ToriiCollectionsPalette.TextMuted, minWidth: 46f);
+                return;
+            }
+
+            bool isRange = minStars > 0 && Math.Abs(Math.Round(maxStars, 2) - Math.Round(minStars, 2)) >= 0.01;
+            Color4 minCol = colours.ForStarDifficulty(minStars > 0 ? minStars : maxStars);
+            Color4 maxCol = colours.ForStarDifficulty(maxStars);
+
+            if (!isRange)
+            {
+                InternalChild = createSingleCapsule($"{maxStars:0.00}*", maxCol, getContrastInk(maxCol), minWidth: 48f);
+                return;
+            }
+
+            // Yin-yang interlocking dual pill matching multiplayer lounge StarRatingRangeDisplay:
+            // Top half carries minCol, bottom half carries maxCol, with two rounded inner capsules merging seamlessly.
+            InternalChild = new Container
+            {
+                AutoSizeAxes = Axes.X,
+                Height = height,
+                Masking = true,
+                CornerRadius = height * 0.5f,
+                MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
+                BorderThickness = 1f,
+                BorderColour = Color4.White.Opacity(0.16f),
+                Children = new Drawable[]
+                {
+                    new Box
+                    {
+                        Anchor = Anchor.TopCentre,
+                        Origin = Anchor.TopCentre,
+                        RelativeSizeAxes = Axes.Both,
+                        Height = 0.5f,
+                        Colour = minCol.Darken(0.12f),
+                    },
+                    new Box
+                    {
+                        Anchor = Anchor.BottomCentre,
+                        Origin = Anchor.BottomCentre,
+                        RelativeSizeAxes = Axes.Both,
+                        Height = 0.5f,
+                        Colour = maxCol.Darken(0.12f),
+                    },
+                    new FillFlowContainer
+                    {
+                        AutoSizeAxes = Axes.X,
+                        RelativeSizeAxes = Axes.Y,
+                        Direction = FillDirection.Horizontal,
+                        Children = new Drawable[]
+                        {
+                            createHalfCapsule($"{minStars:0.00}*", minCol, getContrastInk(minCol)),
+                            createHalfCapsule($"{maxStars:0.00}*", maxCol, getContrastInk(maxCol)),
+                        },
+                    },
+                },
+            };
+        }
+
+        private Drawable createSingleCapsule(string text, Color4 bg, Color4 ink, float minWidth) => new Container
+        {
+            AutoSizeAxes = Axes.X,
+            Height = height,
+            Masking = true,
+            CornerRadius = height * 0.5f,
+            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
+            BorderThickness = 1f,
+            BorderColour = Color4.White.Opacity(0.14f),
+            Children = new Drawable[]
+            {
+                new Box { RelativeSizeAxes = Axes.Both, Colour = bg.Opacity(0.88f) },
+                new Container
+                {
+                    AutoSizeAxes = Axes.X,
+                    RelativeSizeAxes = Axes.Y,
+                    Padding = new MarginPadding { Horizontal = 8f },
+                    Children = new Drawable[]
+                    {
+                        new Box { Width = Math.Max(0, minWidth - 16f), Height = 0f, Alpha = 0f },
+                        new OsuSpriteText
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            Text = text,
+                            Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
+                            Colour = ink,
+                        },
+                    },
+                },
+            },
+        };
+
+        private Drawable createHalfCapsule(string text, Color4 bg, Color4 ink) => new Container
+        {
+            AutoSizeAxes = Axes.X,
+            RelativeSizeAxes = Axes.Y,
+            Masking = true,
+            CornerRadius = height * 0.5f,
+            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
+            Children = new Drawable[]
+            {
+                new Box { RelativeSizeAxes = Axes.Both, Colour = bg.Opacity(0.92f) },
+                new OsuSpriteText
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Text = text,
+                    Font = OsuFont.Torus.With(size: 10f, weight: FontWeight.Bold),
+                    Colour = ink,
+                    Margin = new MarginPadding { Horizontal = 7f },
+                },
+            },
+        };
+
+        private static Color4 getContrastInk(Color4 bg)
+        {
+            float lum = 0.299f * bg.R + 0.587f * bg.G + 0.114f * bg.B;
+            return lum > 0.52f ? new Color4(14, 16, 24, 245) : Color4.White.Opacity(0.96f);
+        }
+    }
+
+    /// <summary>
+    /// Full-bleed widescreen collection banner surface (custom uploaded banner, local preview, or beatmapset cover.jpg)
+    /// with silky dark glass scrim so artwork fills cleanly edge-to-edge without awkward cutoffs.
+    /// </summary>
+    internal partial class ToriiCollectionBannerSurface : Container
+    {
+        public ToriiCollectionBannerSurface(
+            string? bannerUrl,
+            int fallbackBeatmapSetId,
+            string? localFilePath = null,
+            float topScrimAlpha = 0.60f,
+            float bottomScrimAlpha = 0.92f)
+        {
+            RelativeSizeAxes = Axes.Both;
+            Masking = true;
+
+            var children = new System.Collections.Generic.List<Drawable>();
+
+            bool hasBannerSource = !string.IsNullOrWhiteSpace(localFilePath)
+                                   || !string.IsNullOrWhiteSpace(bannerUrl)
+                                   || fallbackBeatmapSetId > 0;
+
+            if (hasBannerSource)
+            {
+                children.Add(new DelayedLoadUnloadWrapper(
+                    () => new CachedBannerSprite(bannerUrl, fallbackBeatmapSetId, localFilePath),
+                    timeBeforeLoad: 35,
+                    timeBeforeUnload: 3000)
+                {
+                    RelativeSizeAxes = Axes.Both,
+                });
+            }
+
+            children.Add(new Box
+            {
+                RelativeSizeAxes = Axes.Both,
+                Colour = ColourInfo.GradientVertical(
+                    new Color4(12, 14, 22, (byte)Math.Clamp((int)(topScrimAlpha * 255), 0, 255)),
+                    new Color4(12, 14, 22, (byte)Math.Clamp((int)(bottomScrimAlpha * 255), 0, 255))),
+            });
+
+            Children = children.ToArray();
+        }
+
+        [LongRunningLoad]
+        private partial class CachedBannerSprite : Sprite
+        {
+            private readonly string? bannerUrl;
+            private readonly int fallbackBeatmapSetId;
+            private readonly string? localFilePath;
+
+            public CachedBannerSprite(string? bannerUrl, int fallbackBeatmapSetId, string? localFilePath)
+            {
+                this.bannerUrl = bannerUrl;
+                this.fallbackBeatmapSetId = fallbackBeatmapSetId;
+                this.localFilePath = localFilePath;
+                RelativeSizeAxes = Axes.Both;
+                Anchor = Anchor.Centre;
+                Origin = Anchor.Centre;
+                FillMode = FillMode.Fill;
+                Alpha = 0f;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load(ToriiCollectionDownloadManager downloadManager)
+            {
+                Texture = downloadManager.GetCachedBannerTexture(bannerUrl, fallbackBeatmapSetId, localFilePath);
+            }
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+                if (Texture != null)
+                    this.FadeIn(220, Easing.OutQuint);
+            }
+        }
+    }
+
+    /// <summary>
     /// Renders the native Torii ruleset icon resolved from <see cref="RulesetStore"/> (circles, drums, fruits, keys).
     /// </summary>
     internal partial class ToriiRulesetIconBadge : CompositeDrawable, IHasTooltip
@@ -733,10 +1039,10 @@ namespace osu.Game.Overlays.Collections
         {
             Collection = collection;
             RelativeSizeAxes = Axes.X;
-            Height = 160f;
+            Height = 164f;
             Masking = true;
             CornerRadius = ToriiCollectionsPalette.CornerCard;
-            CornerExponent = BriefingTheme.SquircleExponent;
+            MaskingSmoothness = ToriiCollectionsPalette.Smoothness;
             BorderThickness = 1f;
             BorderColour = ToriiCollectionsPalette.BorderSubtle;
             Action = () => onOpen(collection);
@@ -832,30 +1138,13 @@ namespace osu.Game.Overlays.Collections
 
             var layers = new System.Collections.Generic.List<Drawable> { cardBg };
 
-            if (heroSetId > 0)
+            if (!string.IsNullOrWhiteSpace(Collection.BannerUrl) || heroSetId > 0)
             {
-                layers.Add(new Container
-                {
-                    Anchor = Anchor.TopRight,
-                    Origin = Anchor.TopRight,
-                    RelativeSizeAxes = Axes.Both,
-                    Width = 0.62f,
-                    Alpha = 0.24f,
-                    Children = new Drawable[]
-                    {
-                        new ToriiBeatmapCoverThumbnail(heroSetId, Vector2.One, cornerRadius: 0f, showFallbackIcon: false)
-                        {
-                            RelativeSizeAxes = Axes.Both,
-                            Size = Vector2.One,
-                            BorderThickness = 0f,
-                        },
-                        new Box
-                        {
-                            RelativeSizeAxes = Axes.Both,
-                            Colour = ColourInfo.GradientHorizontal(new Color4(12, 14, 22, 255), new Color4(12, 14, 22, 95)),
-                        },
-                    },
-                });
+                layers.Add(new ToriiCollectionBannerSurface(
+                    Collection.BannerUrl,
+                    heroSetId,
+                    topScrimAlpha: 0.62f,
+                    bottomScrimAlpha: 0.93f));
             }
 
             layers.Add(new Container
@@ -1177,7 +1466,7 @@ namespace osu.Game.Overlays.Collections
     }
 
     /// <summary>
-    /// Built-in dark-glass file picker modal for selecting .osdb or collection.db files without leaving Torii.
+    /// Built-in dark-glass file picker modal for selecting .osdb / collection.db or custom banner images without leaving Torii.
     /// Provides its own <see cref="OverlayColourProvider"/> so <see cref="OsuFileSelector"/> always resolves cleanly.
     /// </summary>
     internal partial class ToriiCollectionFilePickerModal : CompositeDrawable
@@ -1187,11 +1476,25 @@ namespace osu.Game.Overlays.Collections
 
         private readonly Action<string> onFileSelected;
         private readonly Action onClose;
+        private readonly string title;
+        private readonly string[] validExtensions;
+        private readonly IconUsage headerIcon;
 
-        public ToriiCollectionFilePickerModal(Action<string> onFileSelected, Action onClose)
+        private Drawable backdrop = null!;
+        private Drawable modalCard = null!;
+
+        public ToriiCollectionFilePickerModal(
+            Action<string> onFileSelected,
+            Action onClose,
+            string title = "Select a .osdb or collection.db file (or drag & drop onto Torii)",
+            string[]? validExtensions = null,
+            IconUsage? headerIcon = null)
         {
             this.onFileSelected = onFileSelected;
             this.onClose = onClose;
+            this.title = title;
+            this.validExtensions = validExtensions ?? new[] { ".osdb", ".db" };
+            this.headerIcon = headerIcon ?? FontAwesome.Solid.FileImport;
 
             RelativeSizeAxes = Axes.Both;
         }
@@ -1203,8 +1506,8 @@ namespace osu.Game.Overlays.Collections
 
             InternalChildren = new Drawable[]
             {
-                new ClickableBackdrop(onClose),
-                new ModalCardContainer
+                backdrop = new ClickableBackdrop(onClose),
+                modalCard = new ModalCardContainer
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
@@ -1212,7 +1515,7 @@ namespace osu.Game.Overlays.Collections
                     Size = new Vector2(0.88f, 0.86f),
                     Masking = true,
                     CornerRadius = ToriiCollectionsPalette.CornerPanel,
-                    CornerExponent = BriefingTheme.SquircleExponent,
+                    MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                     BorderThickness = 1f,
                     BorderColour = ToriiCollectionsPalette.BorderGlass,
                     EdgeEffect = new EdgeEffectParameters
@@ -1270,14 +1573,14 @@ namespace osu.Game.Overlays.Collections
                                                         Anchor = Anchor.CentreLeft,
                                                         Origin = Anchor.CentreLeft,
                                                         Size = new Vector2(15f),
-                                                        Icon = FontAwesome.Solid.FileImport,
+                                                        Icon = headerIcon,
                                                         Colour = ToriiCollectionsPalette.AccentSuccess,
                                                     },
                                                     new OsuSpriteText
                                                     {
                                                         Anchor = Anchor.CentreLeft,
                                                         Origin = Anchor.CentreLeft,
-                                                        Text = "Select a .osdb or collection.db file (or drag & drop onto Torii)",
+                                                        Text = title,
                                                         Font = OsuFont.Torus.With(size: 14.5f, weight: FontWeight.SemiBold),
                                                         Colour = ToriiCollectionsPalette.TextPrimary,
                                                     },
@@ -1317,7 +1620,7 @@ namespace osu.Game.Overlays.Collections
                                             RelativeSizeAxes = Axes.Both,
                                             Masking = true,
                                             CornerRadius = ToriiCollectionsPalette.CornerControl,
-                                            Child = selector = new OsuFileSelector(validFileExtensions: new[] { ".osdb", ".db" })
+                                            Child = selector = new OsuFileSelector(validFileExtensions: validExtensions)
                                             {
                                                 RelativeSizeAxes = Axes.Both,
                                             },
@@ -1339,6 +1642,12 @@ namespace osu.Game.Overlays.Collections
                     onClose();
                 }
             });
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            ToriiCollectionsMotion.AnimateModalEnter(backdrop, modalCard);
         }
 
         private partial class ClickableBackdrop : CompositeDrawable

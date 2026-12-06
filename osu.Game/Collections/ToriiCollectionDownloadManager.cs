@@ -170,6 +170,9 @@ namespace osu.Game.Collections
         public Texture? GetCachedCoverTexture(int beatmapSetId) =>
             getAssetCache()?.GetCoverTexture(beatmapSetId);
 
+        public Texture? GetCachedBannerTexture(string? bannerUrl, int fallbackBeatmapSetId, string? localFilePath = null) =>
+            getAssetCache()?.GetBannerTexture(bannerUrl, fallbackBeatmapSetId, localFilePath);
+
         public int EnrichItemsFromCache(IList<APIToriiCollectionItem> items) =>
             getAssetCache()?.EnrichFromMetadataCache(items) ?? 0;
 
