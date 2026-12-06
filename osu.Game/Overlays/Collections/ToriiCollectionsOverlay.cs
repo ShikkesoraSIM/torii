@@ -8,9 +8,12 @@ using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Effects;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Input.Events;
 using osu.Framework.Threading;
 using osu.Game.Beatmaps;
 using osu.Game.Collections;
@@ -19,16 +22,18 @@ using osu.Game.Graphics.Backdrops;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
+using osu.Game.Input.Bindings;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Overlays.Notifications;
+using osu.Game.Overlays.ToriiBriefing;
 using osuTK;
 using osuTK.Graphics;
 
 namespace osu.Game.Overlays.Collections
 {
     /// <summary>
-    /// Full-featured native Torii Collections overlay:
+    /// Full-featured native Torii Collections overlay styled with the PointsEarnedCard dark frosted glass theme:
     /// - Explore community collections hosted on api.toriinova.com (search, ruleset, tags, sort, SR histograms).
     /// - 1-click Acquire (creates local Realm collection + polite deduplicated background download queue).
     /// - My Collections manager with inline Quick Create, 1-click Publish to Torii, Download Missing, and Import/Export .osdb & collection.db.
@@ -46,8 +51,12 @@ namespace osu.Game.Overlays.Collections
             "streams", "aim", "jumps", "tech", "speed", "reading", "farm", "warmup", "tournament", "dt",
         };
 
+        [Cached]
+        private readonly OverlayColourProvider colourProvider = new OverlayColourProvider(OverlayColourScheme.Blue);
+
         protected override string PopInSampleName => @"UI/overlay-big-pop-in";
         protected override string PopOutSampleName => @"UI/overlay-big-pop-out";
+        public override bool BlockScreenWideMouse => true;
 
         [Resolved]
         private IAPIProvider api { get; set; } = null!;
@@ -61,9 +70,6 @@ namespace osu.Game.Overlays.Collections
         [Resolved(CanBeNull = true)]
         private INotificationOverlay? notifications { get; set; }
 
-        [Resolved(CanBeNull = true)]
-        private MusicController? musicController { get; set; }
-
         private ActiveTab activeTab = ActiveTab.Explore;
         private string selectedRuleset = "all";
         private string selectedSort = "popular";
@@ -71,14 +77,16 @@ namespace osu.Game.Overlays.Collections
         private string searchQuery = string.Empty;
         private int currentPage = 1;
         private int totalResults;
+        private bool hasFetchedInitialExplore;
 
+        private Container mainPanel = null!;
         private ToriiCollectionChip exploreTabChip = null!;
         private ToriiCollectionChip myCollectionsTabChip = null!;
         private Container bodyHost = null!;
         private Container modalHost = null!;
 
         // Explore controls
-        private OsuTextBox? searchBox;
+        private ToriiGlassTextBox? searchBox;
         private ScheduledDelegate? searchDebounce;
         private FillFlowContainer? cardsGrid;
         private OsuSpriteText? exploreEmptyText;
@@ -86,21 +94,15 @@ namespace osu.Game.Overlays.Collections
         private GetToriiCollectionsRequest? activeListRequest;
 
         // My Collections controls
-        private OsuTextBox? quickCreateNameBox;
+        private ToriiGlassTextBox? quickCreateNameBox;
         private ToriiCollectionChip? includeCurrentMapChip;
         private bool includeCurrentMap = true;
         private FillFlowContainer? localCollectionsFlow;
 
         public ToriiCollectionsOverlay()
         {
-            Anchor = Anchor.Centre;
-            Origin = Anchor.Centre;
             RelativeSizeAxes = Axes.Both;
-            Size = new Vector2(0.84f, 0.86f);
-            Masking = true;
-            CornerRadius = 14f;
-            BorderThickness = 1f;
-            BorderColour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.32f);
+            Alpha = 0f;
         }
 
         [BackgroundDependencyLoader]
@@ -108,127 +110,230 @@ namespace osu.Game.Overlays.Collections
         {
             Children = new Drawable[]
             {
-                new GlassBackdrop
+                new DismissDimLayer(Hide),
+                mainPanel = new PanelSurface
                 {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
                     RelativeSizeAxes = Axes.Both,
-                    TintColour = ToriiCollectionsPalette.SurfaceBackdrop,
-                },
-                new Box
-                {
-                    RelativeSizeAxes = Axes.Both,
-                    Colour = ToriiCollectionsPalette.SurfaceBackdrop.Opacity(0.92f),
-                },
-                new Container
-                {
-                    RelativeSizeAxes = Axes.Both,
-                    Padding = new MarginPadding { Horizontal = 20f, Vertical = 16f },
-                    Child = new GridContainer
+                    Size = new Vector2(0.84f, 0.86f),
+                    Masking = true,
+                    CornerRadius = ToriiCollectionsPalette.CornerPanel,
+                    CornerExponent = BriefingTheme.SquircleExponent,
+                    MaskingSmoothness = 1.4f,
+                    BorderThickness = 1f,
+                    BorderColour = ToriiCollectionsPalette.BorderGlass,
+                    EdgeEffect = new EdgeEffectParameters
                     {
-                        RelativeSizeAxes = Axes.Both,
-                        RowDimensions = new[]
+                        Type = EdgeEffectType.Shadow,
+                        Colour = Color4.Black.Opacity(0.42f),
+                        Radius = 28f,
+                        Offset = new Vector2(0, 8f),
+                        Roundness = 6f,
+                    },
+                    Children = new Drawable[]
+                    {
+                        new GlassBackdrop
                         {
-                            new Dimension(GridSizeMode.Absolute, 44f),
-                            new Dimension(),
-                            new Dimension(GridSizeMode.AutoSize),
+                            RelativeSizeAxes = Axes.Both,
+                            TintColour = ToriiCollectionsPalette.GlassTint,
+                            BlurSigma = ToriiCollectionsPalette.GlassBlurSigma,
                         },
-                        Content = new[]
+                        new Box
                         {
-                            // Top header bar
-                            new Drawable[]
+                            RelativeSizeAxes = Axes.X,
+                            Height = 64f,
+                            Colour = ColourInfo.GradientVertical(Color4.White.Opacity(0.055f), Color4.White.Opacity(0f)),
+                        },
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Padding = new MarginPadding { Horizontal = 22f, Vertical = 18f },
+                            Child = new GridContainer
                             {
-                                new Container
+                                RelativeSizeAxes = Axes.Both,
+                                RowDimensions = new[]
                                 {
-                                    RelativeSizeAxes = Axes.Both,
-                                    Padding = new MarginPadding { Bottom = 8f },
-                                    Children = new Drawable[]
+                                    new Dimension(GridSizeMode.Absolute, 48f),
+                                    new Dimension(GridSizeMode.Absolute, 13f),
+                                    new Dimension(),
+                                    new Dimension(GridSizeMode.AutoSize),
+                                },
+                                Content = new[]
+                                {
+                                    // Top header bar (PointsEarnedCard / PointsHistoryOverlay style)
+                                    new Drawable[]
                                     {
-                                        new FillFlowContainer
+                                        new Container
                                         {
-                                            Anchor = Anchor.CentreLeft,
-                                            Origin = Anchor.CentreLeft,
-                                            AutoSizeAxes = Axes.Both,
-                                            Direction = FillDirection.Horizontal,
-                                            Spacing = new Vector2(10f, 0),
+                                            RelativeSizeAxes = Axes.Both,
                                             Children = new Drawable[]
                                             {
-                                                new SpriteIcon
+                                                new FillFlowContainer
                                                 {
                                                     Anchor = Anchor.CentreLeft,
                                                     Origin = Anchor.CentreLeft,
-                                                    Size = new Vector2(18f),
-                                                    Icon = FontAwesome.Solid.LayerGroup,
-                                                    Colour = ToriiCollectionsPalette.AccentPrimary,
+                                                    AutoSizeAxes = Axes.Both,
+                                                    Direction = FillDirection.Horizontal,
+                                                    Spacing = new Vector2(12f, 0),
+                                                    Children = new Drawable[]
+                                                    {
+                                                        new Container
+                                                        {
+                                                            Anchor = Anchor.CentreLeft,
+                                                            Origin = Anchor.CentreLeft,
+                                                            Size = new Vector2(36f),
+                                                            Children = new Drawable[]
+                                                            {
+                                                                new Circle { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.16f) },
+                                                                new SpriteIcon
+                                                                {
+                                                                    Anchor = Anchor.Centre,
+                                                                    Origin = Anchor.Centre,
+                                                                    Size = new Vector2(16f),
+                                                                    Icon = FontAwesome.Solid.LayerGroup,
+                                                                    Colour = ToriiCollectionsPalette.AccentPrimary,
+                                                                },
+                                                            },
+                                                        },
+                                                        new FillFlowContainer
+                                                        {
+                                                            Anchor = Anchor.CentreLeft,
+                                                            Origin = Anchor.CentreLeft,
+                                                            AutoSizeAxes = Axes.Both,
+                                                            Direction = FillDirection.Vertical,
+                                                            Spacing = new Vector2(0, 1f),
+                                                            Children = new Drawable[]
+                                                            {
+                                                                new OsuSpriteText
+                                                                {
+                                                                    Text = "Torii Collections",
+                                                                    Font = OsuFont.Torus.With(size: 19f, weight: FontWeight.Bold),
+                                                                    Colour = ToriiCollectionsPalette.TextPrimary,
+                                                                },
+                                                                new OsuSpriteText
+                                                                {
+                                                                    Text = "Browse, share & install beatmap packs",
+                                                                    Font = OsuFont.Torus.With(size: 11f),
+                                                                    Colour = ToriiCollectionsPalette.TextMuted,
+                                                                },
+                                                            },
+                                                        },
+                                                        new Container
+                                                        {
+                                                            Anchor = Anchor.CentreLeft,
+                                                            Origin = Anchor.CentreLeft,
+                                                            AutoSizeAxes = Axes.Both,
+                                                            Masking = true,
+                                                            CornerRadius = 17f,
+                                                            BorderThickness = 1f,
+                                                            BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                                                            Margin = new MarginPadding { Left = 6f },
+                                                            Children = new Drawable[]
+                                                            {
+                                                                new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePillWell },
+                                                                new FillFlowContainer
+                                                                {
+                                                                    AutoSizeAxes = Axes.Both,
+                                                                    Direction = FillDirection.Horizontal,
+                                                                    Spacing = new Vector2(4f, 0),
+                                                                    Padding = new MarginPadding(3f),
+                                                                    Children = new Drawable[]
+                                                                    {
+                                                                        exploreTabChip = new ToriiCollectionChip("Explore", ToriiCollectionsPalette.AccentPrimary, initialActive: true, height: 26f, fontSize: 12f)
+                                                                        {
+                                                                            Anchor = Anchor.CentreLeft,
+                                                                            Origin = Anchor.CentreLeft,
+                                                                            Action = () => switchTab(ActiveTab.Explore),
+                                                                        },
+                                                                        myCollectionsTabChip = new ToriiCollectionChip("My Collections", ToriiCollectionsPalette.AccentViolet, initialActive: false, height: 26f, fontSize: 12f)
+                                                                        {
+                                                                            Anchor = Anchor.CentreLeft,
+                                                                            Origin = Anchor.CentreLeft,
+                                                                            Action = () => switchTab(ActiveTab.MyCollections),
+                                                                        },
+                                                                    },
+                                                                },
+                                                            },
+                                                        },
+                                                    },
                                                 },
-                                                new OsuSpriteText
+                                                new FillFlowContainer
                                                 {
-                                                    Anchor = Anchor.CentreLeft,
-                                                    Origin = Anchor.CentreLeft,
-                                                    Text = "Torii Collections",
-                                                    Font = OsuFont.Default.With(size: 20f, weight: FontWeight.Bold),
-                                                    Colour = ToriiCollectionsPalette.TextPrimary,
-                                                },
-                                                exploreTabChip = new ToriiCollectionChip("Explore", ToriiCollectionsPalette.AccentPrimary, initialActive: true, height: 27f, fontSize: 12f)
-                                                {
-                                                    Anchor = Anchor.CentreLeft,
-                                                    Origin = Anchor.CentreLeft,
-                                                    Action = () => switchTab(ActiveTab.Explore),
-                                                },
-                                                myCollectionsTabChip = new ToriiCollectionChip("My Collections", ToriiCollectionsPalette.AccentViolet, initialActive: false, height: 27f, fontSize: 12f)
-                                                {
-                                                    Anchor = Anchor.CentreLeft,
-                                                    Origin = Anchor.CentreLeft,
-                                                    Action = () => switchTab(ActiveTab.MyCollections),
-                                                },
-                                            },
-                                        },
-                                        new FillFlowContainer
-                                        {
-                                            Anchor = Anchor.CentreRight,
-                                            Origin = Anchor.CentreRight,
-                                            AutoSizeAxes = Axes.Both,
-                                            Direction = FillDirection.Horizontal,
-                                            Spacing = new Vector2(8f, 0),
-                                            Children = new Drawable[]
-                                            {
-                                                new ToriiCollectionButton("Import .osdb / .db", ToriiCollectionsPalette.AccentSuccess, icon: FontAwesome.Solid.FileImport, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
-                                                {
-                                                    TooltipText = "Import a portable .osdb or collection.db file (you can also drag & drop it onto Torii!)",
-                                                    Action = openFilePickerModal,
-                                                },
-                                                new ToriiCollectionButton("Close", ToriiCollectionsPalette.TextMuted, icon: FontAwesome.Solid.Times, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
-                                                {
-                                                    Action = Hide,
+                                                    Anchor = Anchor.CentreRight,
+                                                    Origin = Anchor.CentreRight,
+                                                    AutoSizeAxes = Axes.Both,
+                                                    Direction = FillDirection.Horizontal,
+                                                    Spacing = new Vector2(8f, 0),
+                                                    Children = new Drawable[]
+                                                    {
+                                                        new ToriiCollectionButton("Import .osdb / .db", ToriiCollectionsPalette.AccentSuccess, icon: FontAwesome.Solid.FileImport, height: 30f, fontSize: 11.5f, horizontalPadding: 11f)
+                                                        {
+                                                            Anchor = Anchor.CentreLeft,
+                                                            Origin = Anchor.CentreLeft,
+                                                            TooltipText = "Import a portable .osdb or collection.db file (you can also drag & drop it onto Torii!)",
+                                                            Action = openFilePickerModal,
+                                                        },
+                                                        new IconButton
+                                                        {
+                                                            Anchor = Anchor.CentreLeft,
+                                                            Origin = Anchor.CentreLeft,
+                                                            Size = new Vector2(30f),
+                                                            Icon = FontAwesome.Solid.Times,
+                                                            IconScale = new Vector2(0.70f),
+                                                            IconColour = Color4.White.Opacity(0.60f),
+                                                            IconHoverColour = Color4.White,
+                                                            TooltipText = "Close",
+                                                            Action = Hide,
+                                                        },
+                                                    },
                                                 },
                                             },
                                         },
                                     },
-                                },
-                            },
-                            // Main dynamic view host (Explore, My Collections, Detail, or Publish)
-                            new Drawable[]
-                            {
-                                bodyHost = new Container
-                                {
-                                    RelativeSizeAxes = Axes.Both,
-                                },
-                            },
-                            // Persistent live download queue bar
-                            new Drawable[]
-                            {
-                                new Container
-                                {
-                                    RelativeSizeAxes = Axes.X,
-                                    AutoSizeAxes = Axes.Y,
-                                    Padding = new MarginPadding { Top = 8f },
-                                    Child = new ToriiCollectionDownloadBar(),
+                                    // Hairline separator
+                                    new Drawable[]
+                                    {
+                                        new Container
+                                        {
+                                            RelativeSizeAxes = Axes.Both,
+                                            Child = new Box
+                                            {
+                                                Anchor = Anchor.Centre,
+                                                Origin = Anchor.Centre,
+                                                RelativeSizeAxes = Axes.X,
+                                                Height = 1f,
+                                                Colour = ToriiCollectionsPalette.DividerLine,
+                                            },
+                                        },
+                                    },
+                                    // Main dynamic view host (Explore, My Collections, Detail, or Publish)
+                                    new Drawable[]
+                                    {
+                                        bodyHost = new Container
+                                        {
+                                            RelativeSizeAxes = Axes.Both,
+                                        },
+                                    },
+                                    // Persistent live download queue bar
+                                    new Drawable[]
+                                    {
+                                        new Container
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            AutoSizeAxes = Axes.Y,
+                                            Padding = new MarginPadding { Top = 10f },
+                                            Child = new ToriiCollectionDownloadBar(),
+                                        },
+                                    },
                                 },
                             },
                         },
+                        modalHost = new Container
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                        },
                     },
-                },
-                modalHost = new Container
-                {
-                    RelativeSizeAxes = Axes.Both,
                 },
             };
         }
@@ -236,15 +341,26 @@ namespace osu.Game.Overlays.Collections
         protected override void LoadComplete()
         {
             base.LoadComplete();
-            renderExploreView();
+            renderExploreView(fetchImmediately: false);
+        }
+
+        public override bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+        {
+            if (e.Action == GlobalAction.Back && modalHost.Count > 0)
+            {
+                modalHost.Clear();
+                return true;
+            }
+
+            return base.OnPressed(e);
         }
 
         protected override void PopIn()
         {
             this.FadeIn(220, Easing.OutQuint);
-            this.ScaleTo(0.95f).ScaleTo(1f, 360, Easing.OutElasticHalf);
+            mainPanel.ScaleTo(0.96f).ScaleTo(1f, 320, Easing.OutQuint);
 
-            if (activeTab == ActiveTab.Explore && cardsGrid != null && cardsGrid.Count == 0)
+            if (activeTab == ActiveTab.Explore && (!hasFetchedInitialExplore || (cardsGrid != null && cardsGrid.Count == 0)))
                 fetchExplorePage(reset: true);
             else if (activeTab == ActiveTab.MyCollections)
                 refreshLocalCollectionsList();
@@ -253,8 +369,9 @@ namespace osu.Game.Overlays.Collections
         protected override void PopOut()
         {
             base.PopOut();
-            this.FadeOut(180, Easing.OutQuint);
-            this.ScaleTo(0.96f, 180, Easing.OutQuint);
+            modalHost.Clear();
+            this.FadeOut(170, Easing.OutQuint);
+            mainPanel.ScaleTo(0.97f, 170, Easing.OutQuint);
         }
 
         /// <summary>
@@ -273,6 +390,12 @@ namespace osu.Game.Overlays.Collections
                 switchTab(ActiveTab.MyCollections);
         });
 
+        internal void OpenFilePickerModalForTest() => openFilePickerModal();
+
+        internal void SwitchToMyCollectionsForTest() => switchTab(ActiveTab.MyCollections);
+
+        internal void OpenPublishViewForTest(string name, List<APIToriiCollectionItem> items) => openPublishView(name, string.Empty, items);
+
         private void switchTab(ActiveTab tab)
         {
             activeTab = tab;
@@ -280,12 +403,12 @@ namespace osu.Game.Overlays.Collections
             myCollectionsTabChip.Active = tab == ActiveTab.MyCollections;
 
             if (tab == ActiveTab.Explore)
-                renderExploreView();
+                renderExploreView(fetchImmediately: true);
             else
                 renderMyCollectionsView();
         }
 
-        private void renderExploreView()
+        private void renderExploreView(bool fetchImmediately)
         {
             var rulesetChips = new Dictionary<string, ToriiCollectionChip>();
             var sortChips = new Dictionary<string, ToriiCollectionChip>();
@@ -393,14 +516,14 @@ namespace osu.Game.Overlays.Collections
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
                             Direction = FillDirection.Vertical,
-                            Spacing = new Vector2(0, 7f),
-                            Padding = new MarginPadding { Bottom = 10f },
+                            Spacing = new Vector2(0, 8f),
+                            Padding = new MarginPadding { Bottom = 12f },
                             Children = new Drawable[]
                             {
-                                searchBox = new OsuTextBox
+                                searchBox = new ToriiGlassTextBox
                                 {
                                     RelativeSizeAxes = Axes.X,
-                                    Height = 34f,
+                                    Height = 36f,
                                     Text = searchQuery,
                                     PlaceholderText = "Search collections by title, author, or tag...",
                                 },
@@ -459,7 +582,7 @@ namespace osu.Game.Overlays.Collections
                                     Anchor = Anchor.Centre,
                                     Origin = Anchor.Centre,
                                     Text = "Loading community collections...",
-                                    Font = OsuFont.Default.With(size: 14f, weight: FontWeight.SemiBold),
+                                    Font = OsuFont.Torus.With(size: 14f, weight: FontWeight.SemiBold),
                                     Colour = ToriiCollectionsPalette.TextMuted,
                                 },
                             },
@@ -475,7 +598,8 @@ namespace osu.Game.Overlays.Collections
                 searchDebounce = Scheduler.AddDelayed(() => fetchExplorePage(reset: true), 280);
             });
 
-            fetchExplorePage(reset: true);
+            if (fetchImmediately)
+                fetchExplorePage(reset: true);
         }
 
         private void fetchExplorePage(bool reset)
@@ -483,6 +607,7 @@ namespace osu.Game.Overlays.Collections
             if (cardsGrid == null || exploreEmptyText == null || loadMoreButton == null)
                 return;
 
+            hasFetchedInitialExplore = true;
             activeListRequest?.Cancel();
 
             if (reset)
@@ -569,16 +694,17 @@ namespace osu.Game.Overlays.Collections
                 {
                     new Drawable[]
                     {
-                        // Super easy Quick Create + Drag-and-Drop banner
+                        // Frosted Quick Create + Drag-and-Drop banner
                         new Container
                         {
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
                             Masking = true,
-                            CornerRadius = 10f,
+                            CornerRadius = ToriiCollectionsPalette.CornerCard,
+                            CornerExponent = BriefingTheme.SquircleExponent,
                             BorderThickness = 1f,
-                            BorderColour = ToriiCollectionsPalette.AccentViolet.Opacity(0.40f),
-                            Margin = new MarginPadding { Bottom = 10f },
+                            BorderColour = ToriiCollectionsPalette.AccentViolet.Opacity(0.32f),
+                            Margin = new MarginPadding { Bottom = 12f },
                             Children = new Drawable[]
                             {
                                 new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
@@ -587,20 +713,20 @@ namespace osu.Game.Overlays.Collections
                                     RelativeSizeAxes = Axes.X,
                                     AutoSizeAxes = Axes.Y,
                                     Direction = FillDirection.Vertical,
-                                    Spacing = new Vector2(0, 8f),
-                                    Padding = new MarginPadding(12f),
+                                    Spacing = new Vector2(0, 9f),
+                                    Padding = new MarginPadding(14f),
                                     Children = new Drawable[]
                                     {
                                         new OsuSpriteText
                                         {
                                             Text = "Create a new local collection in 1 click, or drag & drop any .osdb / collection.db onto Torii",
-                                            Font = OsuFont.Default.With(size: 12f, weight: FontWeight.SemiBold),
+                                            Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.SemiBold),
                                             Colour = ToriiCollectionsPalette.TextSecondary,
                                         },
                                         new GridContainer
                                         {
                                             RelativeSizeAxes = Axes.X,
-                                            Height = 34f,
+                                            Height = 36f,
                                             RowDimensions = new[] { new Dimension() },
                                             ColumnDimensions = new[]
                                             {
@@ -614,7 +740,7 @@ namespace osu.Game.Overlays.Collections
                                             {
                                                 new Drawable[]
                                                 {
-                                                    quickCreateNameBox = new OsuTextBox
+                                                    quickCreateNameBox = new ToriiGlassTextBox
                                                     {
                                                         RelativeSizeAxes = Axes.Both,
                                                         PlaceholderText = "New collection name (press Enter)...",
@@ -652,7 +778,8 @@ namespace osu.Game.Overlays.Collections
                         {
                             RelativeSizeAxes = Axes.Both,
                             Masking = true,
-                            CornerRadius = 10f,
+                            CornerRadius = ToriiCollectionsPalette.CornerCard,
+                            CornerExponent = BriefingTheme.SquircleExponent,
                             BorderThickness = 1f,
                             BorderColour = ToriiCollectionsPalette.BorderSubtle,
                             Children = new Drawable[]
@@ -690,7 +817,7 @@ namespace osu.Game.Overlays.Collections
                 return;
 
             string? currentMd5 = includeCurrentMap && !beatmap.IsDefault
-                ? beatmap.Value.BeatmapInfo.MD5Hash
+                ? beatmap.Value?.BeatmapInfo?.MD5Hash
                 : null;
 
             downloadManager.CreateQuickLocalCollection(name, currentMd5);
@@ -718,9 +845,9 @@ namespace osu.Game.Overlays.Collections
                 localCollectionsFlow.Add(new OsuSpriteText
                 {
                     Text = "You have no local collections yet. Create one above, import a .osdb / collection.db, or acquire one from Explore!",
-                    Font = OsuFont.Default.With(size: 13f, weight: FontWeight.Medium),
+                    Font = OsuFont.Torus.With(size: 13f, weight: FontWeight.Medium),
                     Colour = ToriiCollectionsPalette.TextMuted,
-                    Margin = new MarginPadding(12f),
+                    Margin = new MarginPadding(14f),
                 });
                 return;
             }
@@ -775,9 +902,9 @@ namespace osu.Game.Overlays.Collections
             return new Container
             {
                 RelativeSizeAxes = Axes.X,
-                Height = 48f,
+                Height = 52f,
                 Masking = true,
-                CornerRadius = 8f,
+                CornerRadius = ToriiCollectionsPalette.CornerControl,
                 BorderThickness = 1f,
                 BorderColour = ToriiCollectionsPalette.BorderSubtle,
                 Children = new Drawable[]
@@ -786,7 +913,7 @@ namespace osu.Game.Overlays.Collections
                     new Container
                     {
                         RelativeSizeAxes = Axes.Both,
-                        Padding = new MarginPadding { Horizontal = 12f },
+                        Padding = new MarginPadding { Horizontal = 14f },
                         Children = new Drawable[]
                         {
                             new FillFlowContainer
@@ -801,7 +928,7 @@ namespace osu.Game.Overlays.Collections
                                     new TruncatingSpriteText
                                     {
                                         Text = summary.Name,
-                                        Font = OsuFont.Default.With(size: 13.5f, weight: FontWeight.Bold),
+                                        Font = OsuFont.Torus.With(size: 14f, weight: FontWeight.Bold),
                                         Colour = ToriiCollectionsPalette.TextPrimary,
                                         MaxWidth = 360f,
                                     },
@@ -810,7 +937,7 @@ namespace osu.Game.Overlays.Collections
                                         Text = summary.MissingCount > 0
                                             ? $"{summary.TotalHashes} maps  ({summary.OwnedCount} owned, {summary.MissingCount} missing)"
                                             : $"{summary.TotalHashes} maps  (all installed)",
-                                        Font = OsuFont.Default.With(size: 11f, weight: FontWeight.Medium),
+                                        Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                                         Colour = summary.MissingCount > 0 ? ToriiCollectionsPalette.AccentAmber : ToriiCollectionsPalette.AccentSuccess,
                                     },
                                 },
@@ -871,13 +998,50 @@ namespace osu.Game.Overlays.Collections
             modalHost.Child = new ToriiCollectionFilePickerModal(
                 onFileSelected: filePath =>
                 {
-                    var importer = new ToriiCollectionFileImporter(
-                        () => downloadManager,
-                        ShowImportedCollections,
-                        n => notifications?.Post(n));
-                    importer.Import(filePath);
+                    try
+                    {
+                        var importer = new ToriiCollectionFileImporter(
+                            () => downloadManager,
+                            ShowImportedCollections,
+                            n => notifications?.Post(n));
+                        importer.Import(filePath);
+                    }
+                    catch (Exception ex)
+                    {
+                        notifications?.Post(new SimpleErrorNotification { Text = $"Could not import file: {ex.Message}" });
+                    }
                 },
                 onClose: () => modalHost.Clear());
+        }
+
+        private partial class DismissDimLayer : CompositeDrawable
+        {
+            private readonly Action onDismiss;
+
+            public DismissDimLayer(Action onDismiss)
+            {
+                this.onDismiss = onDismiss;
+                RelativeSizeAxes = Axes.Both;
+                InternalChild = new Box
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Colour = ColourInfo.GradientVertical(Color4.Black.Opacity(0.50f), Color4.Black.Opacity(0.68f)),
+                };
+            }
+
+            protected override bool OnClick(ClickEvent e)
+            {
+                onDismiss();
+                return true;
+            }
+
+            protected override bool OnMouseDown(MouseDownEvent e) => true;
+        }
+
+        private partial class PanelSurface : Container
+        {
+            protected override bool OnClick(ClickEvent e) => true;
+            protected override bool OnMouseDown(MouseDownEvent e) => true;
         }
     }
 }

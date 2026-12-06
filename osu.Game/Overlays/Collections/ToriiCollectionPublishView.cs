@@ -14,17 +14,17 @@ using osu.Game.Collections;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
-using osu.Game.Graphics.UserInterface;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Overlays.Notifications;
+using osu.Game.Overlays.ToriiBriefing;
 using osuTK;
 using osuTK.Graphics;
 
 namespace osu.Game.Overlays.Collections
 {
     /// <summary>
-    /// Frictionless 1-screen publisher to upload any local Torii collection (or imported .osdb) to Torii Collections.
+    /// Frictionless 1-screen dark-glass publisher to upload any local Torii collection (or imported .osdb) to Torii Collections.
     /// Pre-fills name & live SR histogram automatically; users just tap optional tags and hit Publish.
     /// </summary>
     internal partial class ToriiCollectionPublishView : CompositeDrawable
@@ -48,8 +48,8 @@ namespace osu.Game.Overlays.Collections
         [Resolved(CanBeNull = true)]
         private INotificationOverlay? notifications { get; set; }
 
-        private OsuTextBox nameBox = null!;
-        private OsuTextBox descriptionBox = null!;
+        private ToriiGlassTextBox nameBox = null!;
+        private ToriiGlassTextBox descriptionBox = null!;
         private readonly HashSet<string> selectedTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private OsuSpriteText statusText = null!;
         private ToriiCollectionButton publishButton = null!;
@@ -138,7 +138,7 @@ namespace osu.Game.Overlays.Collections
                             Height = 30f,
                             Children = new Drawable[]
                             {
-                                new ToriiCollectionButton("Back", ToriiCollectionsPalette.TextMuted, icon: FontAwesome.Solid.ArrowLeft, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                new ToriiCollectionButton("Back", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.ArrowLeft, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
                                 {
                                     Anchor = Anchor.CentreLeft,
                                     Origin = Anchor.CentreLeft,
@@ -149,20 +149,21 @@ namespace osu.Game.Overlays.Collections
                                     Anchor = Anchor.Centre,
                                     Origin = Anchor.Centre,
                                     Text = "Publish Collection to Torii",
-                                    Font = OsuFont.Default.With(size: 16f, weight: FontWeight.Bold),
+                                    Font = OsuFont.Torus.With(size: 16.5f, weight: FontWeight.Bold),
                                     Colour = ToriiCollectionsPalette.TextPrimary,
                                 },
                             },
                         },
-                        // Preview banner
+                        // Frosted preview banner
                         new Container
                         {
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
                             Masking = true,
-                            CornerRadius = 9f,
+                            CornerRadius = ToriiCollectionsPalette.CornerCard,
+                            CornerExponent = BriefingTheme.SquircleExponent,
                             BorderThickness = 1f,
-                            BorderColour = ToriiCollectionsPalette.AccentViolet.Opacity(0.45f),
+                            BorderColour = ToriiCollectionsPalette.AccentViolet.Opacity(0.35f),
                             Children = new Drawable[]
                             {
                                 new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
@@ -171,14 +172,14 @@ namespace osu.Game.Overlays.Collections
                                     RelativeSizeAxes = Axes.X,
                                     AutoSizeAxes = Axes.Y,
                                     Direction = FillDirection.Vertical,
-                                    Spacing = new Vector2(0, 6f),
-                                    Padding = new MarginPadding(12f),
+                                    Spacing = new Vector2(0, 7f),
+                                    Padding = new MarginPadding(14f),
                                     Children = new Drawable[]
                                     {
                                         new OsuSpriteText
                                         {
                                             Text = statsLine,
-                                            Font = OsuFont.Default.With(size: 12.5f, weight: FontWeight.SemiBold),
+                                            Font = OsuFont.Torus.With(size: 13f, weight: FontWeight.SemiBold),
                                             Colour = ToriiCollectionsPalette.TextPrimary,
                                         },
                                         new StarRatingHistogram(histogram)
@@ -194,10 +195,10 @@ namespace osu.Game.Overlays.Collections
                         new OsuSpriteText
                         {
                             Text = "Collection Name",
-                            Font = OsuFont.Default.With(size: 12f, weight: FontWeight.Bold),
+                            Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.Bold),
                             Colour = ToriiCollectionsPalette.TextSecondary,
                         },
-                        nameBox = new OsuTextBox
+                        nameBox = new ToriiGlassTextBox
                         {
                             RelativeSizeAxes = Axes.X,
                             Height = 36f,
@@ -209,10 +210,10 @@ namespace osu.Game.Overlays.Collections
                         new OsuSpriteText
                         {
                             Text = "Short Description (optional)",
-                            Font = OsuFont.Default.With(size: 12f, weight: FontWeight.Bold),
+                            Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.Bold),
                             Colour = ToriiCollectionsPalette.TextSecondary,
                         },
-                        descriptionBox = new OsuTextBox
+                        descriptionBox = new ToriiGlassTextBox
                         {
                             RelativeSizeAxes = Axes.X,
                             Height = 36f,
@@ -224,7 +225,7 @@ namespace osu.Game.Overlays.Collections
                         new OsuSpriteText
                         {
                             Text = "Tags (tap up to 6 so players can find it easily)",
-                            Font = OsuFont.Default.With(size: 12f, weight: FontWeight.Bold),
+                            Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.Bold),
                             Colour = ToriiCollectionsPalette.TextSecondary,
                         },
                         tagsFlow,
@@ -232,7 +233,7 @@ namespace osu.Game.Overlays.Collections
                         new Container
                         {
                             RelativeSizeAxes = Axes.X,
-                            Height = 36f,
+                            Height = 38f,
                             Margin = new MarginPadding { Top = 6f },
                             Children = new Drawable[]
                             {
@@ -241,7 +242,7 @@ namespace osu.Game.Overlays.Collections
                                     Anchor = Anchor.CentreLeft,
                                     Origin = Anchor.CentreLeft,
                                     Text = items.Count > 1500 ? "Only the first 1500 maps will be uploaded." : "Ready to share with the Torii community.",
-                                    Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                                    Font = OsuFont.Torus.With(size: 12f, weight: FontWeight.Medium),
                                     Colour = ToriiCollectionsPalette.TextMuted,
                                 },
                                 publishButton = new ToriiCollectionButton("Publish to Torii", ToriiCollectionsPalette.AccentViolet, primary: true, icon: FontAwesome.Solid.CloudUploadAlt, height: 34f, fontSize: 13f, horizontalPadding: 18f)

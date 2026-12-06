@@ -8,6 +8,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Testing;
 using osu.Game.Collections;
+using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Online.API.Requests;
 using osu.Game.Overlays.Collections;
 using osu.Game.Tests.Visual;
@@ -30,10 +31,44 @@ namespace osu.Game.Tests.Visual.UserInterface
         }
 
         [Test]
-        public void TestOverlayLoadsShowsImportedDetailAndPublishes()
+        public void TestOverlayLoadsAllViewsAndFilePickerWithoutCrash()
         {
+            var sampleItems = new List<APIToriiCollectionItem>
+            {
+                new APIToriiCollectionItem
+                {
+                    BeatmapId = 1001,
+                    BeatmapSetId = 500,
+                    Md5Hash = "0123456789abcdef0123456789abcdef",
+                    Artist = "Camellia",
+                    Title = "Test Song",
+                    Version = "Insane",
+                    Stars = 5.5,
+                    Bpm = 180,
+                },
+                new APIToriiCollectionItem
+                {
+                    BeatmapId = 1002,
+                    BeatmapSetId = 501,
+                    Md5Hash = "fedcba9876543210fedcba9876543210",
+                    Artist = "xi",
+                    Title = "Freedom Dive",
+                    Version = "Four Dimensions",
+                    Stars = 6.8,
+                    Bpm = 200,
+                },
+            };
+
             AddStep("show ToriiCollectionsOverlay", () => overlay.Show());
             AddUntilStep("overlay visible and loaded", () => overlay.IsLoaded && overlay.State.Value == Visibility.Visible);
+
+            AddStep("open file picker modal (Import .osdb / .db)", () => overlay.OpenFilePickerModalForTest());
+            AddUntilStep("OsuFileSelector loaded cleanly with OverlayColourProvider", () =>
+                overlay.ChildrenOfType<OsuFileSelector>().Any(s => s.IsLoaded));
+
+            AddStep("switch to My Collections tab", () => overlay.SwitchToMyCollectionsForTest());
+            AddUntilStep("My Collections text box loaded", () =>
+                overlay.ChildrenOfType<ToriiGlassTextBox>().Any(t => t.IsLoaded));
 
             AddStep("open imported collection detail view", () =>
             {
@@ -55,37 +90,17 @@ namespace osu.Game.Tests.Visual.UserInterface
                         MinBpm = 180,
                         MaxBpm = 200,
                         StarHistogram = new[] { 0, 0, 0, 0, 0, 1, 1, 0, 0, 0 },
-                        Items = new List<APIToriiCollectionItem>
-                        {
-                            new APIToriiCollectionItem
-                            {
-                                BeatmapId = 1001,
-                                BeatmapSetId = 500,
-                                Md5Hash = "0123456789abcdef0123456789abcdef",
-                                Artist = "Camellia",
-                                Title = "Test Song",
-                                Version = "Insane",
-                                Stars = 5.5,
-                                Bpm = 180,
-                            },
-                            new APIToriiCollectionItem
-                            {
-                                BeatmapId = 1002,
-                                BeatmapSetId = 501,
-                                Md5Hash = "fedcba9876543210fedcba9876543210",
-                                Artist = "xi",
-                                Title = "Freedom Dive",
-                                Version = "Four Dimensions",
-                                Stars = 6.8,
-                                Bpm = 200,
-                            },
-                        },
+                        Items = sampleItems,
                     },
                 });
             });
 
             AddUntilStep("detail view mounted cleanly", () =>
                 overlay.ChildrenOfType<ToriiCollectionDetailView>().Any(v => v.IsLoaded));
+
+            AddStep("open publish view", () => overlay.OpenPublishViewForTest("Test Tech Pack", sampleItems));
+            AddUntilStep("publish view mounted cleanly", () =>
+                overlay.ChildrenOfType<ToriiCollectionPublishView>().Any(v => v.IsLoaded));
 
             AddStep("hide overlay cleanly", () => overlay.Hide());
             AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);

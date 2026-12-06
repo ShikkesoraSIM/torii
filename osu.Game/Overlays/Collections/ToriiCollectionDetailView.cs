@@ -10,6 +10,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Input.Events;
 using osu.Game.Collections;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
@@ -17,13 +18,14 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Overlays.Notifications;
+using osu.Game.Overlays.ToriiBriefing;
 using osuTK;
 using osuTK.Graphics;
 
 namespace osu.Game.Overlays.Collections
 {
     /// <summary>
-    /// Full collection detail view with SR histogram, 1-click Acquire (Add + Download Missing),
+    /// Full dark-glass collection detail view with SR histogram, 1-click Acquire (Add + Download Missing),
     /// No Video toggle, Like, Export .osdb, Publish (for local imports), Delete (for authors),
     /// and a live owned/downloading status beatmap list.
     /// </summary>
@@ -102,7 +104,7 @@ namespace osu.Game.Overlays.Collections
             {
                 likeButton = new ToriiCollectionButton(
                     $"{likesCount}",
-                    liked ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextMuted,
+                    liked ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextSecondary,
                     primary: liked,
                     icon: FontAwesome.Solid.Heart,
                     height: 28f,
@@ -156,16 +158,16 @@ namespace osu.Game.Overlays.Collections
                 {
                     AutoSizeAxes = Axes.Both,
                     Masking = true,
-                    CornerRadius = 4f,
+                    CornerRadius = 5f,
                     Children = new Drawable[]
                     {
-                        new Box { RelativeSizeAxes = Axes.Both, Colour = accent.Opacity(0.16f) },
+                        new Box { RelativeSizeAxes = Axes.Both, Colour = accent.Opacity(0.15f) },
                         new OsuSpriteText
                         {
                             Text = $"#{tag}",
-                            Font = OsuFont.Default.With(size: 10.5f, weight: FontWeight.SemiBold),
-                            Colour = accent.Lighten(0.18f),
-                            Margin = new MarginPadding { Horizontal = 6f, Vertical = 2f },
+                            Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.SemiBold),
+                            Colour = accent,
+                            Margin = new MarginPadding { Horizontal = 7f, Vertical = 2f },
                         },
                     },
                 });
@@ -186,16 +188,17 @@ namespace osu.Game.Overlays.Collections
                 {
                     new Drawable[]
                     {
-                        // Top metadata + 1-click Acquire banner
+                        // Top frosted metadata + 1-click Acquire banner
                         new Container
                         {
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
                             Masking = true,
-                            CornerRadius = 10f,
+                            CornerRadius = ToriiCollectionsPalette.CornerCard,
+                            CornerExponent = BriefingTheme.SquircleExponent,
                             BorderThickness = 1f,
-                            BorderColour = accent.Opacity(0.35f),
-                            Margin = new MarginPadding { Bottom = 10f },
+                            BorderColour = accent.Opacity(0.32f),
+                            Margin = new MarginPadding { Bottom = 12f },
                             Children = new Drawable[]
                             {
                                 new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
@@ -204,8 +207,8 @@ namespace osu.Game.Overlays.Collections
                                     RelativeSizeAxes = Axes.X,
                                     AutoSizeAxes = Axes.Y,
                                     Direction = FillDirection.Vertical,
-                                    Spacing = new Vector2(0, 8f),
-                                    Padding = new MarginPadding(14f),
+                                    Spacing = new Vector2(0, 9f),
+                                    Padding = new MarginPadding(15f),
                                     Children = new Drawable[]
                                     {
                                         // Back + Right actions
@@ -215,7 +218,7 @@ namespace osu.Game.Overlays.Collections
                                             Height = 28f,
                                             Children = new Drawable[]
                                             {
-                                                new ToriiCollectionButton("Back", ToriiCollectionsPalette.TextMuted, icon: FontAwesome.Solid.ArrowLeft, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                                new ToriiCollectionButton("Back", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.ArrowLeft, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
                                                 {
                                                     Anchor = Anchor.CentreLeft,
                                                     Origin = Anchor.CentreLeft,
@@ -251,7 +254,7 @@ namespace osu.Game.Overlays.Collections
                                                             new OsuSpriteText
                                                             {
                                                                 Text = collection.Name,
-                                                                Font = OsuFont.Default.With(size: 20f, weight: FontWeight.Bold),
+                                                                Font = OsuFont.Torus.With(size: 20f, weight: FontWeight.Bold),
                                                                 Colour = ToriiCollectionsPalette.TextPrimary,
                                                             },
                                                             new OsuSpriteText
@@ -259,13 +262,13 @@ namespace osu.Game.Overlays.Collections
                                                                 Text = string.IsNullOrEmpty(bpmSummary)
                                                                     ? $"by {collection.AuthorUsername}   {ToriiCollectionsPalette.FormatRulesetDisplayName(collection.Ruleset)}   {srSummary}"
                                                                     : $"by {collection.AuthorUsername}   {ToriiCollectionsPalette.FormatRulesetDisplayName(collection.Ruleset)}   {srSummary}   {bpmSummary}",
-                                                                Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                                                                Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                                                                 Colour = ToriiCollectionsPalette.TextMuted,
                                                             },
                                                             new OsuSpriteText
                                                             {
                                                                 Text = string.IsNullOrWhiteSpace(collection.Description) ? "No description provided." : collection.Description,
-                                                                Font = OsuFont.Default.With(size: 12f),
+                                                                Font = OsuFont.Torus.With(size: 12.5f),
                                                                 Colour = ToriiCollectionsPalette.TextSecondary,
                                                             },
                                                             tagsFlow,
@@ -283,7 +286,7 @@ namespace osu.Game.Overlays.Collections
                                                             new OsuSpriteText
                                                             {
                                                                 Text = "STAR DISTRIBUTION",
-                                                                Font = OsuFont.Default.With(size: 9.5f, weight: FontWeight.Bold),
+                                                                Font = OsuFont.Torus.With(size: 9.5f, weight: FontWeight.Bold),
                                                                 Colour = ToriiCollectionsPalette.TextMuted,
                                                             },
                                                             new StarRatingHistogram(collection.StarHistogram)
@@ -293,7 +296,7 @@ namespace osu.Game.Overlays.Collections
                                                             },
                                                             ownedSummaryText = new OsuSpriteText
                                                             {
-                                                                Font = OsuFont.Default.With(size: 11f, weight: FontWeight.SemiBold),
+                                                                Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.SemiBold),
                                                                 Colour = ToriiCollectionsPalette.AccentSuccess,
                                                             },
                                                         },
@@ -362,12 +365,13 @@ namespace osu.Game.Overlays.Collections
                     },
                     new Drawable[]
                     {
-                        // Scrollable beatmap list
+                        // Scrollable frosted beatmap list
                         new Container
                         {
                             RelativeSizeAxes = Axes.Both,
                             Masking = true,
-                            CornerRadius = 10f,
+                            CornerRadius = ToriiCollectionsPalette.CornerCard,
+                            CornerExponent = BriefingTheme.SquircleExponent,
                             BorderThickness = 1f,
                             BorderColour = ToriiCollectionsPalette.BorderSubtle,
                             Children = new Drawable[]
@@ -390,7 +394,7 @@ namespace osu.Game.Overlays.Collections
                                     Anchor = Anchor.Centre,
                                     Origin = Anchor.Centre,
                                     Text = "Loading beatmaps...",
-                                    Font = OsuFont.Default.With(size: 13f, weight: FontWeight.SemiBold),
+                                    Font = OsuFont.Torus.With(size: 13.5f, weight: FontWeight.SemiBold),
                                     Colour = ToriiCollectionsPalette.TextMuted,
                                     Alpha = items.Count > 0 ? 0f : 1f,
                                 },
@@ -461,7 +465,7 @@ namespace osu.Game.Overlays.Collections
                     beatmapsFlow.Add(new OsuSpriteText
                     {
                         Text = $"+ {items.Count - shown} more beatmaps included when acquiring this collection",
-                        Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                        Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                         Colour = ToriiCollectionsPalette.TextMuted,
                         Margin = new MarginPadding { Vertical = 8f, Left = 6f },
                     });
@@ -538,7 +542,7 @@ namespace osu.Game.Overlays.Collections
                 collection.LikesCount = likesCount;
                 likeButton.Label = likesCount.ToString();
                 likeButton.Primary = liked;
-                likeButton.Accent = liked ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextMuted;
+                likeButton.Accent = liked ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextSecondary;
             });
             api.Queue(req);
         }
@@ -572,6 +576,7 @@ namespace osu.Game.Overlays.Collections
         private partial class BeatmapItemRow : OsuClickableContainer
         {
             private readonly APIToriiCollectionItem item;
+            private Box rowBg = null!;
             private Box statusBg = null!;
             private OsuSpriteText statusText = null!;
 
@@ -585,9 +590,9 @@ namespace osu.Game.Overlays.Collections
                 this.item = item;
 
                 RelativeSizeAxes = Axes.X;
-                Height = 36f;
+                Height = 38f;
                 Masking = true;
-                CornerRadius = 6f;
+                CornerRadius = ToriiCollectionsPalette.CornerControl;
                 Action = () => onClickSet(item.BeatmapSetId);
 
                 Color4 srColour = item.Stars > 0 ? colours.ForStarDifficulty(item.Stars) : ToriiCollectionsPalette.TextMuted;
@@ -598,7 +603,7 @@ namespace osu.Game.Overlays.Collections
 
                 Children = new Drawable[]
                 {
-                    new Box
+                    rowBg = new Box
                     {
                         RelativeSizeAxes = Axes.Both,
                         Colour = ToriiCollectionsPalette.SurfaceCard,
@@ -606,7 +611,7 @@ namespace osu.Game.Overlays.Collections
                     new Container
                     {
                         RelativeSizeAxes = Axes.Both,
-                        Padding = new MarginPadding { Horizontal = 10f },
+                        Padding = new MarginPadding { Horizontal = 12f },
                         Children = new Drawable[]
                         {
                             new FillFlowContainer
@@ -622,19 +627,19 @@ namespace osu.Game.Overlays.Collections
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
-                                        Width = 44f,
+                                        Width = 46f,
                                         Height = 20f,
                                         Masking = true,
-                                        CornerRadius = 4f,
+                                        CornerRadius = 5f,
                                         Children = new Drawable[]
                                         {
-                                            new Box { RelativeSizeAxes = Axes.Both, Colour = srColour.Opacity(0.22f) },
+                                            new Box { RelativeSizeAxes = Axes.Both, Colour = srColour.Opacity(0.20f) },
                                             new OsuSpriteText
                                             {
                                                 Anchor = Anchor.Centre,
                                                 Origin = Anchor.Centre,
                                                 Text = item.Stars > 0 ? $"{item.Stars:0.00}*" : "--",
-                                                Font = OsuFont.Default.With(size: 10.5f, weight: FontWeight.Bold),
+                                                Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
                                                 Colour = srColour.Lighten(0.15f),
                                             },
                                         },
@@ -644,7 +649,7 @@ namespace osu.Game.Overlays.Collections
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
                                         Text = titleStr,
-                                        Font = OsuFont.Default.With(size: 12f, weight: FontWeight.SemiBold),
+                                        Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.SemiBold),
                                         Colour = ToriiCollectionsPalette.TextPrimary,
                                         MaxWidth = 340f,
                                     },
@@ -653,7 +658,7 @@ namespace osu.Game.Overlays.Collections
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
                                         Text = diffStr,
-                                        Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                                        Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                                         Colour = ToriiCollectionsPalette.TextMuted,
                                         MaxWidth = 170f,
                                     },
@@ -665,14 +670,14 @@ namespace osu.Game.Overlays.Collections
                                 Origin = Anchor.CentreRight,
                                 AutoSizeAxes = Axes.Both,
                                 Masking = true,
-                                CornerRadius = 4f,
+                                CornerRadius = 5f,
                                 Children = new Drawable[]
                                 {
                                     statusBg = new Box { RelativeSizeAxes = Axes.Both },
                                     statusText = new OsuSpriteText
                                     {
-                                        Font = OsuFont.Default.With(size: 10f, weight: FontWeight.Bold),
-                                        Margin = new MarginPadding { Horizontal = 7f, Vertical = 3f },
+                                        Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
+                                        Margin = new MarginPadding { Horizontal = 8f, Vertical = 3f },
                                     },
                                 },
                             },
@@ -683,11 +688,23 @@ namespace osu.Game.Overlays.Collections
                 RefreshState(ownedIndex, downloadManager);
             }
 
+            protected override bool OnHover(HoverEvent e)
+            {
+                rowBg.FadeColour(ToriiCollectionsPalette.SurfaceCardHover, 120, Easing.OutQuint);
+                return base.OnHover(e);
+            }
+
+            protected override void OnHoverLost(HoverLostEvent e)
+            {
+                rowBg.FadeColour(ToriiCollectionsPalette.SurfaceCard, 150, Easing.OutQuint);
+                base.OnHoverLost(e);
+            }
+
             public void RefreshState(LocalOwnedIndex owned, ToriiCollectionDownloadManager manager)
             {
                 if (owned.Owns(item))
                 {
-                    statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.20f);
+                    statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.18f);
                     statusText.Colour = ToriiCollectionsPalette.AccentSuccess;
                     statusText.Text = "Owned";
                     return;
@@ -697,38 +714,38 @@ namespace osu.Game.Overlays.Collections
                 switch (st)
                 {
                     case CollectionSetDownloadState.Completed:
-                        statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.20f);
+                        statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.18f);
                         statusText.Colour = ToriiCollectionsPalette.AccentSuccess;
                         statusText.Text = "Downloaded";
                         break;
 
                     case CollectionSetDownloadState.Downloading:
                         int pct = (int)Math.Round(manager.GetSetProgress(item.BeatmapSetId) * 100f);
-                        statusBg.Colour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.25f);
-                        statusText.Colour = ToriiCollectionsPalette.AccentPrimary.Lighten(0.15f);
+                        statusBg.Colour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.22f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentPrimary;
                         statusText.Text = $"{pct}%";
                         break;
 
                     case CollectionSetDownloadState.Importing:
-                        statusBg.Colour = ToriiCollectionsPalette.AccentViolet.Opacity(0.25f);
-                        statusText.Colour = ToriiCollectionsPalette.AccentViolet.Lighten(0.15f);
+                        statusBg.Colour = ToriiCollectionsPalette.AccentViolet.Opacity(0.22f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentViolet;
                         statusText.Text = "Importing";
                         break;
 
                     case CollectionSetDownloadState.Queued:
-                        statusBg.Colour = ToriiCollectionsPalette.AccentAmber.Opacity(0.20f);
+                        statusBg.Colour = ToriiCollectionsPalette.AccentAmber.Opacity(0.18f);
                         statusText.Colour = ToriiCollectionsPalette.AccentAmber;
                         statusText.Text = "Queued";
                         break;
 
                     case CollectionSetDownloadState.Failed:
-                        statusBg.Colour = ToriiCollectionsPalette.AccentDanger.Opacity(0.22f);
+                        statusBg.Colour = ToriiCollectionsPalette.AccentDanger.Opacity(0.20f);
                         statusText.Colour = ToriiCollectionsPalette.AccentDanger;
                         statusText.Text = "Unavailable";
                         break;
 
                     default:
-                        statusBg.Colour = Color4.White.Opacity(0.08f);
+                        statusBg.Colour = Color4.White.Opacity(0.07f);
                         statusText.Colour = ToriiCollectionsPalette.TextMuted;
                         statusText.Text = "Missing";
                         break;
