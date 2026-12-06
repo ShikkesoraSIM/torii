@@ -568,6 +568,10 @@ namespace osu.Game
                 return;
             }
 
+            // Torii Collections: allow dragging a PNG/JPG/WebP banner image directly while editing or publishing.
+            if (toriiCollectionsOverlay?.TryHandleDroppedBannerImage(path) == true)
+                return;
+
             // torii: la pantalla que esta arriba puede querer el archivo para si (el
             // generador toma un mp3 como cancion de origen). Si lo toma, no se importa.
             if (ScreenStack?.CurrentScreen is IHandleDroppedFile handler && handler.HandleDroppedFile(path))

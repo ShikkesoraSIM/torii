@@ -405,6 +405,46 @@ namespace osu.Game.Overlays.Collections
                 switchTab(ActiveTab.MyCollections);
         });
 
+        /// <summary>
+        /// Accepts a dragged PNG/JPG/WebP file directly from Windows/OS Explorer when Publish or Edit is open,
+        /// so players can drop a custom banner onto Torii without digging through the in-game file browser.
+        /// </summary>
+        public bool TryHandleDroppedBannerImage(string path)
+        {
+            if (IsDisposed || State.Value != Visibility.Visible || string.IsNullOrWhiteSpace(path))
+                return false;
+
+            string ext = System.IO.Path.GetExtension(path);
+            bool isSupportedImage = ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+                                    || ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                                    || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+                                    || ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+
+            if (!isSupportedImage || !System.IO.File.Exists(path))
+                return false;
+
+            var activeEdit = bodyHost?.Children.OfType<ToriiCollectionEditView>().FirstOrDefault();
+            var activePublish = bodyHost?.Children.OfType<ToriiCollectionPublishView>().FirstOrDefault();
+
+            if (activeEdit == null && activePublish == null)
+                return false;
+
+            Schedule(() =>
+            {
+                if (IsDisposed)
+                    return;
+
+                modalHost.Clear();
+
+                if (activeEdit != null)
+                    activeEdit.ApplyDroppedBannerFile(path);
+                else if (activePublish != null)
+                    activePublish.ApplyDroppedBannerFile(path);
+            });
+
+            return true;
+        }
+
         internal void OpenFilePickerModalForTest() => openFilePickerModal();
 
         internal void SwitchToMyCollectionsForTest() => switchTab(ActiveTab.MyCollections);
