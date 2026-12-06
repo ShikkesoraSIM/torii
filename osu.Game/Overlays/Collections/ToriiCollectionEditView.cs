@@ -344,28 +344,88 @@ namespace osu.Game.Overlays.Collections
                                                 new Container
                                                 {
                                                     RelativeSizeAxes = Axes.X,
-                                                    Height = 104f,
+                                                    AutoSizeAxes = Axes.Y,
                                                     Masking = true,
                                                     CornerRadius = ToriiCollectionsPalette.CornerCard,
                                                     MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                                                     BorderThickness = 1f,
                                                     BorderColour = ToriiCollectionsPalette.BorderSubtle,
-                                                    Children = new Drawable[]
+                                                    Child = new FillFlowContainer
                                                     {
-                                                        new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceInput },
-                                                        bannerPreviewHost = new Container
+                                                        RelativeSizeAxes = Axes.X,
+                                                        AutoSizeAxes = Axes.Y,
+                                                        Direction = FillDirection.Vertical,
+                                                        Children = new Drawable[]
                                                         {
-                                                            RelativeSizeAxes = Axes.Both,
-                                                        },
-                                                        new FillFlowContainer
-                                                        {
-                                                            Anchor = Anchor.BottomLeft,
-                                                            Origin = Anchor.BottomLeft,
-                                                            AutoSizeAxes = Axes.Both,
-                                                            Direction = FillDirection.Horizontal,
-                                                            Spacing = new Vector2(6f, 0),
-                                                            Margin = new MarginPadding(10f),
-                                                            Children = buildBannerButtons(),
+                                                            // Clean, unobstructed widescreen preview (also clickable to upload custom image)
+                                                            new ClickableBannerPreview(
+                                                                out bannerPreviewHost,
+                                                                height: 98f,
+                                                                onClick: onPickBannerImage != null ? () => onPickBannerImage(applyCustomBannerFile) : null),
+                                                            new Box
+                                                            {
+                                                                RelativeSizeAxes = Axes.X,
+                                                                Height = 1f,
+                                                                Colour = ToriiCollectionsPalette.DividerLine,
+                                                            },
+                                                            // Dedicated dark toolbar so banner-change controls are 100% clear and legible
+                                                            new Container
+                                                            {
+                                                                RelativeSizeAxes = Axes.X,
+                                                                Height = 38f,
+                                                                Children = new Drawable[]
+                                                                {
+                                                                    new Box
+                                                                    {
+                                                                        RelativeSizeAxes = Axes.Both,
+                                                                        Colour = new Color4(10, 12, 20, 220),
+                                                                    },
+                                                                    new Container
+                                                                    {
+                                                                        RelativeSizeAxes = Axes.Both,
+                                                                        Padding = new MarginPadding { Horizontal = 11f },
+                                                                        Children = new Drawable[]
+                                                                        {
+                                                                            new FillFlowContainer
+                                                                            {
+                                                                                Anchor = Anchor.CentreLeft,
+                                                                                Origin = Anchor.CentreLeft,
+                                                                                AutoSizeAxes = Axes.Both,
+                                                                                Direction = FillDirection.Horizontal,
+                                                                                Spacing = new Vector2(6f, 0),
+                                                                                Children = new Drawable[]
+                                                                                {
+                                                                                    new SpriteIcon
+                                                                                    {
+                                                                                        Anchor = Anchor.CentreLeft,
+                                                                                        Origin = Anchor.CentreLeft,
+                                                                                        Size = new Vector2(11f),
+                                                                                        Icon = FontAwesome.Solid.Image,
+                                                                                        Colour = ToriiCollectionsPalette.TextMuted,
+                                                                                    },
+                                                                                    new OsuSpriteText
+                                                                                    {
+                                                                                        Anchor = Anchor.CentreLeft,
+                                                                                        Origin = Anchor.CentreLeft,
+                                                                                        Text = "Change banner",
+                                                                                        Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.SemiBold),
+                                                                                        Colour = ToriiCollectionsPalette.TextSecondary,
+                                                                                    },
+                                                                                },
+                                                                            },
+                                                                            new FillFlowContainer
+                                                                            {
+                                                                                Anchor = Anchor.CentreRight,
+                                                                                Origin = Anchor.CentreRight,
+                                                                                AutoSizeAxes = Axes.Both,
+                                                                                Direction = FillDirection.Horizontal,
+                                                                                Spacing = new Vector2(6f, 0),
+                                                                                Children = buildBannerButtons(),
+                                                                            },
+                                                                        },
+                                                                    },
+                                                                },
+                                                            },
                                                         },
                                                     },
                                                 },
@@ -498,28 +558,28 @@ namespace osu.Game.Overlays.Collections
 
         private Drawable[] buildBannerButtons()
         {
-            var buttons = new List<Drawable>
-            {
-                new ToriiCollectionButton("Auto (1st Map)", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.Magic, height: 25f, fontSize: 10.5f, horizontalPadding: 9f)
-                {
-                    TooltipText = "Reset to automatic cover from the first beatmap",
-                    Action = useAutoBanner,
-                },
-                new ToriiCollectionButton("Random Map", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.Random, height: 25f, fontSize: 10.5f, horizontalPadding: 9f)
-                {
-                    TooltipText = "Pick a random beatmap cover from this collection",
-                    Action = pickRandomMapBanner,
-                },
-            };
+            var buttons = new List<Drawable>();
 
             if (onPickBannerImage != null)
             {
-                buttons.Add(new ToriiCollectionButton("Custom Image", ToriiCollectionsPalette.AccentViolet, icon: FontAwesome.Solid.Image, height: 25f, fontSize: 10.5f, horizontalPadding: 9f)
+                buttons.Add(new ToriiCollectionButton("Upload Image", ToriiCollectionsPalette.AccentViolet, primary: true, icon: FontAwesome.Solid.Upload, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
                 {
-                    TooltipText = "Upload a custom PNG, JPG, or WebP banner (max 4 MB)",
+                    TooltipText = "Choose a PNG, JPG, or WebP banner image from your PC (max 4 MB)",
                     Action = () => onPickBannerImage(applyCustomBannerFile),
                 });
             }
+
+            buttons.Add(new ToriiCollectionButton("Random Cover", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.Random, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
+            {
+                TooltipText = "Use a random beatmap cover from this collection as the banner",
+                Action = pickRandomMapBanner,
+            });
+
+            buttons.Add(new ToriiCollectionButton("Auto", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.Magic, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
+            {
+                TooltipText = "Reset to the automatic beatmap cover banner",
+                Action = useAutoBanner,
+            });
 
             return buttons.ToArray();
         }
@@ -604,22 +664,22 @@ namespace osu.Game.Overlays.Collections
             {
                 case BannerMode.CustomImage when !string.IsNullOrWhiteSpace(selectedLocalBannerPath):
                     bannerSourceLabel.Text = $"Custom: {Path.GetFileName(selectedLocalBannerPath)}";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, 0, selectedLocalBannerPath, topScrimAlpha: 0.22f, bottomScrimAlpha: 0.62f, lazyLoad: false);
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, 0, selectedLocalBannerPath, topScrimAlpha: 0.10f, bottomScrimAlpha: 0.30f, lazyLoad: false);
                     break;
 
                 case BannerMode.RandomMap when selectedBannerSetId > 0:
                     bannerSourceLabel.Text = $"Beatmapset #{selectedBannerSetId}";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, selectedBannerSetId, null, topScrimAlpha: 0.24f, bottomScrimAlpha: 0.64f, lazyLoad: false);
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, selectedBannerSetId, null, topScrimAlpha: 0.12f, bottomScrimAlpha: 0.34f, lazyLoad: false);
                     break;
 
                 case BannerMode.KeepCurrent when !string.IsNullOrWhiteSpace(collection.BannerUrl):
-                    bannerSourceLabel.Text = "Current custom banner";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(collection.BannerUrl, firstSetId, null, topScrimAlpha: 0.24f, bottomScrimAlpha: 0.64f, lazyLoad: false);
+                    bannerSourceLabel.Text = "Custom banner";
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(collection.BannerUrl, firstSetId, null, topScrimAlpha: 0.12f, bottomScrimAlpha: 0.34f, lazyLoad: false);
                     break;
 
                 default:
-                    bannerSourceLabel.Text = firstSetId > 0 ? "Auto (1st map cover)" : "Auto (no cover yet)";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, firstSetId, null, topScrimAlpha: 0.24f, bottomScrimAlpha: 0.64f, lazyLoad: false);
+                    bannerSourceLabel.Text = "Auto";
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, firstSetId, null, topScrimAlpha: 0.12f, bottomScrimAlpha: 0.34f, lazyLoad: false);
                     break;
             }
         }
@@ -722,6 +782,80 @@ namespace osu.Game.Overlays.Collections
             });
 
             api.Queue(req);
+        }
+
+        private partial class ClickableBannerPreview : OsuClickableContainer
+        {
+            private readonly Container hoverOverlay;
+
+            public ClickableBannerPreview(out Container previewHost, float height, Action? onClick)
+            {
+                RelativeSizeAxes = Axes.X;
+                Height = height;
+                if (onClick != null)
+                {
+                    Action = onClick;
+                    TooltipText = "Click to upload a custom banner image";
+                }
+
+                Children = new Drawable[]
+                {
+                    new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceInput },
+                    previewHost = new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                    },
+                    hoverOverlay = new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Alpha = 0f,
+                        Children = new Drawable[]
+                        {
+                            new Box { RelativeSizeAxes = Axes.Both, Colour = new Color4(10, 12, 20, 165) },
+                            new FillFlowContainer
+                            {
+                                Anchor = Anchor.Centre,
+                                Origin = Anchor.Centre,
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(7f, 0),
+                                Children = new Drawable[]
+                                {
+                                    new SpriteIcon
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Size = new Vector2(14f),
+                                        Icon = FontAwesome.Solid.Upload,
+                                        Colour = Color4.White,
+                                    },
+                                    new OsuSpriteText
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Text = "Click to upload custom banner",
+                                        Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.SemiBold),
+                                        Colour = Color4.White,
+                                    },
+                                },
+                            },
+                        },
+                    },
+                };
+            }
+
+            protected override bool OnHover(osu.Framework.Input.Events.HoverEvent e)
+            {
+                if (Action != null)
+                    hoverOverlay.FadeIn(140, Easing.OutQuint);
+                return base.OnHover(e);
+            }
+
+            protected override void OnHoverLost(osu.Framework.Input.Events.HoverLostEvent e)
+            {
+                hoverOverlay.FadeOut(160, Easing.OutQuint);
+                base.OnHoverLost(e);
+            }
         }
     }
 }
