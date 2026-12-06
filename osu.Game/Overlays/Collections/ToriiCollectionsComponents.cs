@@ -1186,11 +1186,8 @@ namespace osu.Game.Overlays.Collections
                 if (file.NewValue != null && File.Exists(file.NewValue.FullName))
                 {
                     string selectedPath = file.NewValue.FullName;
-                    Schedule(() =>
-                    {
-                        onFileSelected(selectedPath);
-                        onClose();
-                    });
+                    onFileSelected(selectedPath);
+                    onClose();
                 }
             });
         }
