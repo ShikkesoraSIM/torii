@@ -359,12 +359,6 @@ namespace osu.Game.Overlays.ToriiBriefing
             Children = new Drawable[]
             {
                 new Box { RelativeSizeAxes = Axes.Both, Colour = surface_card },
-                new Box
-                {
-                    RelativeSizeAxes = Axes.X,
-                    Height = 2f,
-                    Colour = ColourInfo.GradientHorizontal(accent.Opacity(0.65f), accent.Opacity(0.10f)),
-                },
                 new FillFlowContainer
                 {
                     RelativeSizeAxes = Axes.X,

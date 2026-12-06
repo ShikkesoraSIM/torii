@@ -74,6 +74,7 @@ namespace osu.Game.Overlays.Collections
         private string selectedRuleset = "all";
         private string selectedSort = "popular";
         private string? selectedTag;
+        private bool tagsTrayOpen;
         private string searchQuery = string.Empty;
         private int currentPage = 1;
         private int totalResults;
@@ -413,94 +414,182 @@ namespace osu.Game.Overlays.Collections
 
         private void renderExploreView(bool fetchImmediately)
         {
-            var rulesetChips = new Dictionary<string, ToriiCollectionChip>();
-            var sortChips = new Dictionary<string, ToriiCollectionChip>();
+            var rulesetOptions = new Dictionary<string, ToriiSegmentedOption>();
+            var sortOptions = new Dictionary<string, ToriiSegmentedOption>();
             var tagChips = new Dictionary<string, ToriiCollectionChip>();
+
+            ToriiCollectionButton tagsToggleButton = null!;
+            Container tagsTrayWrapper = null!;
 
             var rulesetFlow = new FillFlowContainer
             {
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(5f, 0),
+                Spacing = new Vector2(2f, 0),
+                Padding = new MarginPadding(3f),
             };
 
-            foreach (var (key, label) in new[]
+            var allOption = new ToriiSegmentedOption(label: "All", initialActive: selectedRuleset == "all", height: 26f, fontSize: 11.5f)
             {
-                ("all", "All"),
+                TooltipText = "All modes",
+                Action = () =>
+                {
+                    selectedRuleset = "all";
+                    foreach (var kv in rulesetOptions)
+                        kv.Value.Active = kv.Key == "all";
+                    fetchExplorePage(reset: true);
+                },
+            };
+            rulesetOptions["all"] = allOption;
+            rulesetFlow.Add(allOption);
+
+            foreach (var (key, tooltip) in new[]
+            {
                 ("osu", "torii"),
                 ("taiko", "torii drums"),
                 ("fruits", "torii fruits"),
                 ("mania", "torii keys"),
             })
             {
-                var chip = new ToriiCollectionChip(label, ToriiCollectionsPalette.GetRulesetAccent(key == "all" ? "osu" : key), initialActive: selectedRuleset == key, height: 24f, fontSize: 11f)
+                var opt = new ToriiSegmentedOption(rulesetShortName: key, initialActive: selectedRuleset == key, height: 26f)
                 {
+                    TooltipText = tooltip,
                     Action = () =>
                     {
                         selectedRuleset = key;
-                        foreach (var kv in rulesetChips)
+                        foreach (var kv in rulesetOptions)
                             kv.Value.Active = kv.Key == key;
                         fetchExplorePage(reset: true);
                     },
                 };
-                rulesetChips[key] = chip;
-                rulesetFlow.Add(chip);
+                rulesetOptions[key] = opt;
+                rulesetFlow.Add(opt);
             }
+
+            var rulesetWell = new Container
+            {
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreLeft,
+                AutoSizeAxes = Axes.Both,
+                Masking = true,
+                CornerRadius = 16f,
+                BorderThickness = 1f,
+                BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                Children = new Drawable[]
+                {
+                    new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePillWell },
+                    rulesetFlow,
+                },
+            };
 
             var sortFlow = new FillFlowContainer
             {
-                Anchor = Anchor.CentreRight,
-                Origin = Anchor.CentreRight,
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(5f, 0),
+                Spacing = new Vector2(2f, 0),
+                Padding = new MarginPadding(3f),
             };
 
             foreach (var (key, label) in new[]
             {
                 ("popular", "Popular"),
                 ("newest", "Newest"),
-                ("downloads", "Most Downloaded"),
-                ("likes", "Most Liked"),
+                ("downloads", "Downloads"),
+                ("likes", "Likes"),
             })
             {
-                var chip = new ToriiCollectionChip(label, ToriiCollectionsPalette.AccentViolet, initialActive: selectedSort == key, height: 24f, fontSize: 11f)
+                var opt = new ToriiSegmentedOption(label: label, initialActive: selectedSort == key, height: 26f, fontSize: 11.5f)
                 {
                     Action = () =>
                     {
                         selectedSort = key;
-                        foreach (var kv in sortChips)
+                        foreach (var kv in sortOptions)
                             kv.Value.Active = kv.Key == key;
                         fetchExplorePage(reset: true);
                     },
                 };
-                sortChips[key] = chip;
-                sortFlow.Add(chip);
+                sortOptions[key] = opt;
+                sortFlow.Add(opt);
             }
+
+            var sortWell = new Container
+            {
+                Anchor = Anchor.CentreRight,
+                Origin = Anchor.CentreRight,
+                AutoSizeAxes = Axes.Both,
+                Masking = true,
+                CornerRadius = 16f,
+                BorderThickness = 1f,
+                BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                Children = new Drawable[]
+                {
+                    new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePillWell },
+                    sortFlow,
+                },
+            };
 
             var tagsFlow = new FillFlowContainer
             {
                 RelativeSizeAxes = Axes.X,
                 AutoSizeAxes = Axes.Y,
-                Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(5f, 4f),
+                Direction = FillDirection.Full,
+                Spacing = new Vector2(5f, 5f),
+                Padding = new MarginPadding { Horizontal = 10f, Vertical = 8f },
             };
 
             foreach (string tag in quick_filter_tags)
             {
-                var chip = new ToriiCollectionChip($"#{tag}", ToriiCollectionsPalette.AccentPrimary, initialActive: selectedTag == tag, height: 22f, fontSize: 10.5f)
+                var chip = new ToriiCollectionChip($"#{tag}", ToriiCollectionsPalette.AccentPrimary, initialActive: selectedTag == tag, height: 23f, fontSize: 10.5f)
                 {
                     Action = () =>
                     {
                         selectedTag = selectedTag == tag ? null : tag;
                         foreach (var kv in tagChips)
                             kv.Value.Active = kv.Key == selectedTag;
+                        tagsToggleButton.Label = selectedTag != null ? $"#{selectedTag}" : "Tags";
+                        tagsToggleButton.Accent = selectedTag != null ? ToriiCollectionsPalette.AccentPrimary : ToriiCollectionsPalette.TextSecondary;
                         fetchExplorePage(reset: true);
                     },
                 };
                 tagChips[tag] = chip;
                 tagsFlow.Add(chip);
             }
+
+            tagsToggleButton = new ToriiCollectionButton(
+                selectedTag != null ? $"#{selectedTag}" : "Tags",
+                selectedTag != null ? ToriiCollectionsPalette.AccentPrimary : ToriiCollectionsPalette.TextSecondary,
+                icon: FontAwesome.Solid.Tag,
+                height: 36f,
+                fontSize: 11.5f,
+                horizontalPadding: 12f)
+            {
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreLeft,
+                TooltipText = "Filter collections by skillset tag",
+                Action = () =>
+                {
+                    tagsTrayOpen = !tagsTrayOpen;
+                    tagsTrayWrapper.Alpha = tagsTrayOpen ? 1f : 0f;
+                    tagsTrayWrapper.BypassAutoSizeAxes = tagsTrayOpen ? Axes.None : Axes.Y;
+                },
+            };
+
+            tagsTrayWrapper = new Container
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Masking = true,
+                CornerRadius = 10f,
+                BorderThickness = 1f,
+                BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                Alpha = tagsTrayOpen ? 1f : 0f,
+                BypassAutoSizeAxes = tagsTrayOpen ? Axes.None : Axes.Y,
+                Children = new Drawable[]
+                {
+                    new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePanel },
+                    tagsFlow,
+                },
+            };
 
             bodyHost.Child = new GridContainer
             {
@@ -519,28 +608,50 @@ namespace osu.Game.Overlays.Collections
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
                             Direction = FillDirection.Vertical,
-                            Spacing = new Vector2(0, 8f),
+                            Spacing = new Vector2(0, 9f),
                             Padding = new MarginPadding { Bottom = 12f },
                             Children = new Drawable[]
                             {
-                                searchBox = new ToriiGlassTextBox
+                                new GridContainer
                                 {
                                     RelativeSizeAxes = Axes.X,
                                     Height = 36f,
-                                    Text = searchQuery,
-                                    PlaceholderText = "Search collections by title, author, or tag...",
+                                    RowDimensions = new[] { new Dimension() },
+                                    ColumnDimensions = new[]
+                                    {
+                                        new Dimension(),
+                                        new Dimension(GridSizeMode.Absolute, 8f),
+                                        new Dimension(GridSizeMode.AutoSize),
+                                    },
+                                    Content = new[]
+                                    {
+                                        new Drawable[]
+                                        {
+                                            searchBox = new ToriiGlassTextBox
+                                            {
+                                                Anchor = Anchor.CentreLeft,
+                                                Origin = Anchor.CentreLeft,
+                                                RelativeSizeAxes = Axes.X,
+                                                Height = 36f,
+                                                Text = searchQuery,
+                                                PlaceholderText = "Search collections by title, author, or tag...",
+                                            },
+                                            Empty(),
+                                            tagsToggleButton,
+                                        },
+                                    },
                                 },
                                 new Container
                                 {
                                     RelativeSizeAxes = Axes.X,
-                                    Height = 26f,
+                                    Height = 32f,
                                     Children = new Drawable[]
                                     {
-                                        rulesetFlow,
-                                        sortFlow,
+                                        rulesetWell,
+                                        sortWell,
                                     },
                                 },
-                                tagsFlow,
+                                tagsTrayWrapper,
                             },
                         },
                     },

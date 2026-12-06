@@ -24,6 +24,7 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Online.API.Requests;
 using osu.Game.Overlays.ToriiBriefing;
+using osu.Game.Rulesets;
 using osuTK;
 using osuTK.Graphics;
 
@@ -399,31 +400,187 @@ namespace osu.Game.Overlays.Collections
     }
 
     /// <summary>
+    /// Renders the native Torii ruleset icon resolved from <see cref="RulesetStore"/> (circles, drums, fruits, keys).
+    /// </summary>
+    internal partial class ToriiRulesetIconBadge : CompositeDrawable, IHasTooltip
+    {
+        public LocalisableString TooltipText { get; }
+
+        private readonly string rulesetShortName;
+        private readonly float iconSize;
+        private readonly Color4 tint;
+
+        public ToriiRulesetIconBadge(string? rulesetShortName, float iconSize = 16f, Color4? tint = null)
+        {
+            this.rulesetShortName = string.IsNullOrWhiteSpace(rulesetShortName) ? "osu" : rulesetShortName.ToLowerInvariant();
+            this.iconSize = iconSize;
+            this.tint = tint ?? Color4.White.Opacity(0.75f);
+            TooltipText = ToriiCollectionsPalette.FormatRulesetDisplayName(this.rulesetShortName);
+            Size = new Vector2(iconSize);
+        }
+
+        [BackgroundDependencyLoader(true)]
+        private void load(RulesetStore? rulesets)
+        {
+            Drawable icon;
+            if (rulesetShortName == "mixed")
+            {
+                icon = new SpriteIcon { Icon = FontAwesome.Solid.LayerGroup };
+            }
+            else
+            {
+                var info = rulesets?.GetRuleset(rulesetShortName);
+                icon = info != null
+                    ? info.CreateInstance().CreateIcon()
+                    : new SpriteIcon { Icon = FontAwesome.Solid.Circle };
+            }
+
+            icon.Anchor = Anchor.Centre;
+            icon.Origin = Anchor.Centre;
+            icon.RelativeSizeAxes = Axes.Both;
+            icon.FillMode = FillMode.Fit;
+            icon.Colour = tint;
+            InternalChild = icon;
+        }
+    }
+
+    /// <summary>
+    /// Compact segmented icon/text toggle pill used inside dark-glass segmented filter wells.
+    /// </summary>
+    internal partial class ToriiSegmentedOption : OsuClickableContainer, IHasTooltip
+    {
+        public LocalisableString TooltipText { get; set; }
+
+        private Box bg = null!;
+        private Drawable contentDrawable = null!;
+        private bool active;
+        private readonly string? label;
+        private readonly string? rulesetShortName;
+        private readonly float fontSize;
+
+        public bool Active
+        {
+            get => active;
+            set
+            {
+                if (active == value)
+                    return;
+                active = value;
+                updateVisuals();
+            }
+        }
+
+        public ToriiSegmentedOption(string? label = null, string? rulesetShortName = null, bool initialActive = false, float height = 26f, float fontSize = 11.5f)
+        {
+            this.label = label;
+            this.rulesetShortName = rulesetShortName;
+            this.fontSize = fontSize;
+            active = initialActive;
+
+            AutoSizeAxes = string.IsNullOrEmpty(rulesetShortName) ? Axes.X : Axes.None;
+            if (!string.IsNullOrEmpty(rulesetShortName))
+                Width = 32f;
+            Height = height;
+            Masking = true;
+            CornerRadius = height * 0.5f;
+        }
+
+        [BackgroundDependencyLoader(true)]
+        private void load(RulesetStore? rulesets)
+        {
+            if (!string.IsNullOrEmpty(rulesetShortName))
+            {
+                var info = rulesets?.GetRuleset(rulesetShortName);
+                Drawable icon = info != null
+                    ? info.CreateInstance().CreateIcon()
+                    : new SpriteIcon { Icon = FontAwesome.Solid.Circle };
+                icon.Anchor = Anchor.Centre;
+                icon.Origin = Anchor.Centre;
+                icon.Size = new Vector2(15f);
+                icon.FillMode = FillMode.Fit;
+                contentDrawable = icon;
+            }
+            else
+            {
+                contentDrawable = new OsuSpriteText
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Text = label ?? string.Empty,
+                    Font = OsuFont.Torus.With(size: fontSize, weight: FontWeight.SemiBold),
+                    Margin = new MarginPadding { Horizontal = 10f },
+                };
+            }
+
+            Children = new Drawable[]
+            {
+                bg = new Box { RelativeSizeAxes = Axes.Both },
+                contentDrawable,
+            };
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            updateVisuals(instant: true);
+        }
+
+        protected override bool OnHover(HoverEvent e)
+        {
+            updateVisuals();
+            return base.OnHover(e);
+        }
+
+        protected override void OnHoverLost(HoverLostEvent e)
+        {
+            updateVisuals();
+            base.OnHoverLost(e);
+        }
+
+        private void updateVisuals(bool instant = false)
+        {
+            if (!IsLoaded)
+                return;
+
+            double dur = instant ? 0 : 120;
+            bg.FadeColour(
+                active ? Color4.White.Opacity(IsHovered ? 0.17f : 0.13f) : (IsHovered ? Color4.White.Opacity(0.06f) : Color4.White.Opacity(0f)),
+                dur,
+                Easing.OutQuint);
+            contentDrawable.FadeColour(
+                active ? Color4.White : (IsHovered ? Color4.White.Opacity(0.88f) : Color4.White.Opacity(0.54f)),
+                dur,
+                Easing.OutQuint);
+        }
+    }
+
+    /// <summary>
     /// Lazy-loaded, disk-cached beatmapset cover thumbnail with dark frosted fallback icon.
     /// Off-screen instances unload automatically via DelayedLoadUnloadWrapper so 400+ row lists stay lightweight.
     /// </summary>
     internal partial class ToriiBeatmapCoverThumbnail : Container
     {
-        public ToriiBeatmapCoverThumbnail(int beatmapSetId, Vector2 size, float cornerRadius = 6f)
+        public ToriiBeatmapCoverThumbnail(int beatmapSetId, Vector2 size, float cornerRadius = 6f, bool showFallbackIcon = true)
         {
             Size = size;
             Masking = true;
             CornerRadius = cornerRadius;
-            BorderThickness = 1f;
+            BorderThickness = showFallbackIcon ? 1f : 0f;
             BorderColour = Color4.White.Opacity(beatmapSetId > 0 ? 0.11f : 0.08f);
 
-            var children = new System.Collections.Generic.List<Drawable>
+            var children = new System.Collections.Generic.List<Drawable>();
+            if (showFallbackIcon)
             {
-                new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(beatmapSetId > 0 ? 0.055f : 0.042f) },
-                new SpriteIcon
+                children.Add(new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(beatmapSetId > 0 ? 0.055f : 0.042f) });
+                children.Add(new SpriteIcon
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
                     Size = new Vector2(Math.Clamp(size.Y * 0.40f, 9f, 14f)),
                     Icon = FontAwesome.Solid.Music,
                     Colour = Color4.White.Opacity(0.26f),
-                },
-            };
+                });
+            }
 
             if (beatmapSetId > 0)
             {
@@ -563,20 +720,20 @@ namespace osu.Game.Overlays.Collections
     }
 
     /// <summary>
-    /// Frosted dark-glass Explore grid card for a Torii Collection.
+    /// Clean, game-native frosted dark-glass Explore card for a Torii Collection:
+    /// subtle atmospheric cover art fade, native ruleset icon, SR histogram, and cached mini covers.
     /// </summary>
     internal partial class ToriiCollectionCard : OsuClickableContainer
     {
         public readonly APIToriiCollection Collection;
 
         private Box cardBg = null!;
-        private Box accentStripe = null!;
 
         public ToriiCollectionCard(APIToriiCollection collection, Action<APIToriiCollection> onOpen)
         {
             Collection = collection;
             RelativeSizeAxes = Axes.X;
-            Height = 166f;
+            Height = 160f;
             Masking = true;
             CornerRadius = ToriiCollectionsPalette.CornerCard;
             CornerExponent = BriefingTheme.SquircleExponent;
@@ -588,195 +745,191 @@ namespace osu.Game.Overlays.Collections
         [BackgroundDependencyLoader]
         private void load()
         {
-            Color4 accent = ToriiCollectionsPalette.GetRulesetAccent(Collection.Ruleset);
-            string srRange = Collection.MaxStars > 0
-                ? $"{Collection.MinStars:0.0}* - {Collection.MaxStars:0.0}*"
-                : "Unrated";
-            string bpmRange = Collection.MaxBpm > 0
-                ? $"{Collection.MinBpm:0}-{Collection.MaxBpm:0} BPM"
-                : string.Empty;
+            var metaParts = new System.Collections.Generic.List<string> { $"by {Collection.AuthorUsername}" };
+            if (Collection.MaxStars > 0)
+                metaParts.Add($"{Collection.MinStars:0.0}* - {Collection.MaxStars:0.0}*");
+            if (Collection.MaxBpm > 0)
+                metaParts.Add($"{Collection.MinBpm:0}-{Collection.MaxBpm:0} BPM");
 
-            var tagsFlow = new FillFlowContainer
-            {
-                RelativeSizeAxes = Axes.X,
-                Height = 18f,
-                Direction = FillDirection.Horizontal,
-                Spacing = new Vector2(5f, 0),
-                Masking = true,
-            };
+            string metaLine = string.Join("  /  ", metaParts);
+            bool hasDescription = !string.IsNullOrWhiteSpace(Collection.Description);
+            bool hasTags = Collection.Tags != null && Collection.Tags.Count > 0;
+            bool hasStars = Collection.StarHistogram != null && Collection.StarHistogram.Any(c => c > 0);
+            int heroSetId = Collection.CoverSetIds != null && Collection.CoverSetIds.Length > 0 ? Collection.CoverSetIds[0] : 0;
 
-            foreach (string tag in Collection.Tags.Take(4))
+            var bodyChildren = new System.Collections.Generic.List<Drawable>
             {
-                tagsFlow.Add(new Container
+                // Top row: Title + native Ruleset Icon (no text pill clutter)
+                new Container
                 {
-                    AutoSizeAxes = Axes.Both,
-                    Masking = true,
-                    CornerRadius = 5f,
+                    RelativeSizeAxes = Axes.X,
+                    Height = 22f,
                     Children = new Drawable[]
                     {
-                        new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(0.07f) },
-                        new OsuSpriteText
+                        new TruncatingSpriteText
                         {
-                            Text = $"#{tag}",
-                            Font = OsuFont.Torus.With(size: 10f, weight: FontWeight.SemiBold),
-                            Colour = ToriiCollectionsPalette.TextSecondary,
-                            Margin = new MarginPadding { Horizontal = 6f, Vertical = 2f },
+                            Anchor = Anchor.CentreLeft,
+                            Origin = Anchor.CentreLeft,
+                            Text = Collection.Name,
+                            Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.Bold),
+                            Colour = ToriiCollectionsPalette.TextPrimary,
+                            MaxWidth = 310f,
+                        },
+                        new ToriiRulesetIconBadge(Collection.Ruleset, iconSize: 18f, tint: Color4.White.Opacity(0.72f))
+                        {
+                            Anchor = Anchor.CentreRight,
+                            Origin = Anchor.CentreRight,
+                        },
+                    },
+                },
+                // Author / SR / BPM single quiet line
+                new TruncatingSpriteText
+                {
+                    Text = metaLine,
+                    Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
+                    Colour = ToriiCollectionsPalette.TextMuted,
+                    MaxWidth = 360f,
+                },
+            };
+
+            if (hasDescription)
+            {
+                bodyChildren.Add(new TruncatingSpriteText
+                {
+                    Text = Collection.Description,
+                    Font = OsuFont.Torus.With(size: 12f),
+                    Colour = ToriiCollectionsPalette.TextSecondary,
+                    MaxWidth = 360f,
+                });
+            }
+
+            if (hasStars)
+            {
+                bodyChildren.Add(new StarRatingHistogram(Collection.StarHistogram)
+                {
+                    RelativeSizeAxes = Axes.X,
+                    Height = hasDescription ? 18f : 24f,
+                    Margin = new MarginPadding { Top = 4f },
+                });
+            }
+
+            if (hasTags)
+            {
+                bodyChildren.Add(new TruncatingSpriteText
+                {
+                    Text = string.Join("   ", Collection.Tags.Take(5).Select(t => $"#{t}")),
+                    Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Medium),
+                    Colour = ToriiCollectionsPalette.TextMuted,
+                    MaxWidth = 360f,
+                });
+            }
+
+            cardBg = new Box
+            {
+                RelativeSizeAxes = Axes.Both,
+                Colour = ToriiCollectionsPalette.SurfaceCard,
+            };
+
+            var layers = new System.Collections.Generic.List<Drawable> { cardBg };
+
+            if (heroSetId > 0)
+            {
+                layers.Add(new Container
+                {
+                    Anchor = Anchor.TopRight,
+                    Origin = Anchor.TopRight,
+                    RelativeSizeAxes = Axes.Both,
+                    Width = 0.62f,
+                    Alpha = 0.24f,
+                    Children = new Drawable[]
+                    {
+                        new ToriiBeatmapCoverThumbnail(heroSetId, Vector2.One, cornerRadius: 0f, showFallbackIcon: false)
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Size = Vector2.One,
+                            BorderThickness = 0f,
+                        },
+                        new Box
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Colour = ColourInfo.GradientHorizontal(new Color4(12, 14, 22, 255), new Color4(12, 14, 22, 95)),
                         },
                     },
                 });
             }
 
-            Children = new Drawable[]
+            layers.Add(new Container
             {
-                cardBg = new Box
+                RelativeSizeAxes = Axes.Both,
+                Padding = new MarginPadding { Horizontal = 15f, Top = 13f, Bottom = 11f },
+                Children = new Drawable[]
                 {
-                    RelativeSizeAxes = Axes.Both,
-                    Colour = ToriiCollectionsPalette.SurfaceCard,
-                },
-                accentStripe = new Box
-                {
-                    RelativeSizeAxes = Axes.X,
-                    Height = 2f,
-                    Colour = ColourInfo.GradientHorizontal(accent.Opacity(0.75f), accent.Opacity(0.15f)),
-                },
-                new Container
-                {
-                    RelativeSizeAxes = Axes.Both,
-                    Padding = new MarginPadding { Horizontal = 14f, Top = 12f, Bottom = 10f },
-                    Children = new Drawable[]
+                    new FillFlowContainer
                     {
-                        new FillFlowContainer
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Vertical,
+                        Spacing = new Vector2(0, 5f),
+                        Children = bodyChildren.ToArray(),
+                    },
+                    // Bottom metrics footer
+                    new Container
+                    {
+                        Anchor = Anchor.BottomLeft,
+                        Origin = Anchor.BottomLeft,
+                        RelativeSizeAxes = Axes.X,
+                        Height = 30f,
+                        Children = new Drawable[]
                         {
-                            RelativeSizeAxes = Axes.X,
-                            AutoSizeAxes = Axes.Y,
-                            Direction = FillDirection.Vertical,
-                            Spacing = new Vector2(0, 5f),
-                            Children = new Drawable[]
+                            new Box
                             {
-                                // Top row: Title + Ruleset badge
-                                new Container
-                                {
-                                    RelativeSizeAxes = Axes.X,
-                                    Height = 20f,
-                                    Children = new Drawable[]
-                                    {
-                                        new TruncatingSpriteText
-                                        {
-                                            Anchor = Anchor.CentreLeft,
-                                            Origin = Anchor.CentreLeft,
-                                            Text = Collection.Name,
-                                            Font = OsuFont.Torus.With(size: 15.5f, weight: FontWeight.Bold),
-                                            Colour = ToriiCollectionsPalette.TextPrimary,
-                                            MaxWidth = 240f,
-                                        },
-                                        new Container
-                                        {
-                                            Anchor = Anchor.CentreRight,
-                                            Origin = Anchor.CentreRight,
-                                            AutoSizeAxes = Axes.Both,
-                                            Masking = true,
-                                            CornerRadius = 5f,
-                                            Children = new Drawable[]
-                                            {
-                                                new Box { RelativeSizeAxes = Axes.Both, Colour = accent.Opacity(0.16f) },
-                                                new OsuSpriteText
-                                                {
-                                                    Text = ToriiCollectionsPalette.FormatRulesetDisplayName(Collection.Ruleset),
-                                                    Font = OsuFont.Torus.With(size: 10f, weight: FontWeight.Bold),
-                                                    Colour = accent,
-                                                    Margin = new MarginPadding { Horizontal = 7f, Vertical = 2f },
-                                                },
-                                            },
-                                        },
-                                    },
-                                },
-                                // Author + SR + BPM summary
-                                new TruncatingSpriteText
-                                {
-                                    Text = string.IsNullOrEmpty(bpmRange)
-                                        ? $"by {Collection.AuthorUsername}   {srRange}"
-                                        : $"by {Collection.AuthorUsername}   {srRange}   {bpmRange}",
-                                    Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.Medium),
-                                    Colour = ToriiCollectionsPalette.TextMuted,
-                                    MaxWidth = 310f,
-                                },
-                                // Description snippet
-                                new TruncatingSpriteText
-                                {
-                                    Text = string.IsNullOrWhiteSpace(Collection.Description)
-                                        ? $"{Collection.BeatmapCount} beatmaps across {Math.Max(1, Collection.BeatmapSetCount)} sets"
-                                        : Collection.Description,
-                                    Font = OsuFont.Torus.With(size: 12f),
-                                    Colour = ToriiCollectionsPalette.TextSecondary,
-                                    MaxWidth = 320f,
-                                },
-                                // SR Histogram
-                                new StarRatingHistogram(Collection.StarHistogram)
-                                {
-                                    RelativeSizeAxes = Axes.X,
-                                    Height = 18f,
-                                    Margin = new MarginPadding { Top = 2f },
-                                },
-                                tagsFlow,
+                                RelativeSizeAxes = Axes.X,
+                                Height = 1f,
+                                Colour = ToriiCollectionsPalette.DividerLine,
                             },
-                        },
-                        // Bottom metrics row with hairline separator + mini cover preview strip
-                        new Container
-                        {
-                            Anchor = Anchor.BottomLeft,
-                            Origin = Anchor.BottomLeft,
-                            RelativeSizeAxes = Axes.X,
-                            Height = 28f,
-                            Children = new Drawable[]
+                            new FillFlowContainer
                             {
-                                new Box
+                                Anchor = Anchor.BottomLeft,
+                                Origin = Anchor.BottomLeft,
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(8f, 0),
+                                Children = new Drawable[]
                                 {
-                                    RelativeSizeAxes = Axes.X,
-                                    Height = 1f,
-                                    Colour = ToriiCollectionsPalette.DividerLine,
-                                },
-                                new FillFlowContainer
-                                {
-                                    Anchor = Anchor.BottomLeft,
-                                    Origin = Anchor.BottomLeft,
-                                    AutoSizeAxes = Axes.Both,
-                                    Direction = FillDirection.Horizontal,
-                                    Spacing = new Vector2(8f, 0),
-                                    Children = new Drawable[]
+                                    new ToriiCollectionCoverStrip(Collection.CoverSetIds, new Vector2(36f, 21f), maxCovers: 3, cornerRadius: 4f)
                                     {
-                                        new ToriiCollectionCoverStrip(Collection.CoverSetIds, new Vector2(30f, 18f), maxCovers: 3, cornerRadius: 4f)
-                                        {
-                                            Anchor = Anchor.CentreLeft,
-                                            Origin = Anchor.CentreLeft,
-                                        },
-                                        new OsuSpriteText
-                                        {
-                                            Anchor = Anchor.CentreLeft,
-                                            Origin = Anchor.CentreLeft,
-                                            Text = $"{Collection.BeatmapCount} maps  ({Math.Max(1, Collection.BeatmapSetCount)} sets)",
-                                            Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.SemiBold),
-                                            Colour = ToriiCollectionsPalette.TextSecondary,
-                                        },
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                    },
+                                    new OsuSpriteText
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Text = $"{Collection.BeatmapCount} maps  ({Math.Max(1, Collection.BeatmapSetCount)} sets)",
+                                        Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.SemiBold),
+                                        Colour = ToriiCollectionsPalette.TextSecondary,
                                     },
                                 },
-                                new FillFlowContainer
+                            },
+                            new FillFlowContainer
+                            {
+                                Anchor = Anchor.BottomRight,
+                                Origin = Anchor.BottomRight,
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(10f, 0),
+                                Children = new Drawable[]
                                 {
-                                    Anchor = Anchor.BottomRight,
-                                    Origin = Anchor.BottomRight,
-                                    AutoSizeAxes = Axes.Both,
-                                    Direction = FillDirection.Horizontal,
-                                    Spacing = new Vector2(10f, 0),
-                                    Children = new Drawable[]
-                                    {
-                                        createStatBadge(FontAwesome.Solid.Heart, Collection.LikesCount.ToString(), Collection.LikedByMe ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextMuted),
-                                        createStatBadge(FontAwesome.Solid.Download, Collection.Downloads.ToString(), ToriiCollectionsPalette.AccentPrimary),
-                                    },
+                                    createStatBadge(FontAwesome.Solid.Heart, Collection.LikesCount.ToString(), Collection.LikedByMe ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextMuted),
+                                    createStatBadge(FontAwesome.Solid.Download, Collection.Downloads.ToString(), ToriiCollectionsPalette.TextSecondary),
                                 },
                             },
                         },
                     },
                 },
-            };
+            });
+
+            Children = layers.ToArray();
         }
 
         private static Drawable createStatBadge(IconUsage icon, string value, Color4 colour) => new FillFlowContainer
@@ -807,20 +960,16 @@ namespace osu.Game.Overlays.Collections
 
         protected override bool OnHover(HoverEvent e)
         {
-            Color4 accent = ToriiCollectionsPalette.GetRulesetAccent(Collection.Ruleset);
             cardBg.FadeColour(ToriiCollectionsPalette.SurfaceCardHover, 140, Easing.OutQuint);
-            BorderColour = accent.Opacity(0.55f);
-            accentStripe.FadeColour(ColourInfo.GradientHorizontal(accent, accent.Opacity(0.35f)), 140, Easing.OutQuint);
-            this.ScaleTo(1.012f, 180, Easing.OutQuint);
+            BorderColour = Color4.White.Opacity(0.22f);
+            this.ScaleTo(1.008f, 180, Easing.OutQuint);
             return base.OnHover(e);
         }
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            Color4 accent = ToriiCollectionsPalette.GetRulesetAccent(Collection.Ruleset);
             cardBg.FadeColour(ToriiCollectionsPalette.SurfaceCard, 180, Easing.OutQuint);
             BorderColour = ToriiCollectionsPalette.BorderSubtle;
-            accentStripe.FadeColour(ColourInfo.GradientHorizontal(accent.Opacity(0.75f), accent.Opacity(0.15f)), 180, Easing.OutQuint);
             this.ScaleTo(1f, 200, Easing.OutQuint);
             base.OnHoverLost(e);
         }
