@@ -431,24 +431,24 @@ namespace osu.Game.Overlays.Collections
         private List<APIToriiCollectionItem> getIncludedItems() =>
             allItems.Where(i => !excludedItems.Contains(i)).ToList();
 
-        private void excludeItem(APIToriiCollectionItem item)
+        private void excludeItem(APIToriiCollectionItem item) => Schedule(() =>
         {
-            if (!excludedItems.Add(item))
+            if (IsDisposed || !excludedItems.Add(item))
                 return;
 
             refreshStatsAndHeader();
             rebuildBeatmapList();
-        }
+        });
 
-        private void restoreAllExcluded()
+        private void restoreAllExcluded() => Schedule(() =>
         {
-            if (excludedItems.Count == 0)
+            if (IsDisposed || excludedItems.Count == 0)
                 return;
 
             excludedItems.Clear();
             refreshStatsAndHeader();
             rebuildBeatmapList();
-        }
+        });
 
         private void refreshStatsAndHeader()
         {
@@ -610,6 +610,14 @@ namespace osu.Game.Overlays.Collections
             }
         }
 
+        internal void SimulatePublishSuccessForTest(APIToriiCollection created) => Schedule(() =>
+        {
+            if (IsDisposed)
+                return;
+
+            onPublished(created);
+        });
+
         private void submit()
         {
             if (submitting)
@@ -653,6 +661,9 @@ namespace osu.Game.Overlays.Collections
 
             req.Success += created => Schedule(() =>
             {
+                if (IsDisposed)
+                    return;
+
                 submitting = false;
                 notifications?.Post(new SimpleNotification
                 {
@@ -663,6 +674,9 @@ namespace osu.Game.Overlays.Collections
 
             req.Failure += ex => Schedule(() =>
             {
+                if (IsDisposed)
+                    return;
+
                 submitting = false;
                 publishButton.Enabled.Value = true;
                 publishButton.Label = "Publish to Torii";

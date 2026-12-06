@@ -735,9 +735,9 @@ namespace osu.Game.Overlays.Collections
                 row.RefreshState(ownedIndex, downloadManager);
         }
 
-        private void setRowFilter(BeatmapRowFilter filter)
+        private void setRowFilter(BeatmapRowFilter filter) => Schedule(() =>
         {
-            if (rowFilter == filter)
+            if (IsDisposed || rowFilter == filter)
                 return;
 
             rowFilter = filter;
@@ -745,7 +745,7 @@ namespace osu.Game.Overlays.Collections
             filterMissingChip.Active = filter == BeatmapRowFilter.MissingOnly;
             filterOwnedChip.Active = filter == BeatmapRowFilter.OwnedOnly;
             rebuildBeatmapRows();
-        }
+        });
 
         private void rebuildBeatmapRows()
         {
@@ -884,12 +884,18 @@ namespace osu.Game.Overlays.Collections
             var req = new DeleteToriiCollectionRequest(collection.Id);
             req.Success += _ => Schedule(() =>
             {
+                if (IsDisposed)
+                    return;
+
                 notifications?.Post(new SimpleNotification { Text = $"Deleted collection '{collection.Name}'." });
                 onDeleted?.Invoke(collection.Id);
                 onBack();
             });
             req.Failure += _ => Schedule(() =>
             {
+                if (IsDisposed)
+                    return;
+
                 notifications?.Post(new SimpleErrorNotification { Text = "Could not delete collection." });
             });
             api.Queue(req);

@@ -348,7 +348,7 @@ namespace osu.Game.Overlays.Collections
         {
             if (e.Action == GlobalAction.Back && modalHost.Count > 0)
             {
-                modalHost.Clear();
+                closeFilePickerModal();
                 return true;
             }
 
@@ -396,8 +396,11 @@ namespace osu.Game.Overlays.Collections
 
         internal void OpenPublishViewForTest(string name, List<APIToriiCollectionItem> items) => openPublishView(name, string.Empty, items);
 
-        private void switchTab(ActiveTab tab)
+        private void switchTab(ActiveTab tab) => Schedule(() =>
         {
+            if (IsDisposed)
+                return;
+
             activeTab = tab;
             exploreTabChip.Active = tab == ActiveTab.Explore;
             myCollectionsTabChip.Active = tab == ActiveTab.MyCollections;
@@ -406,7 +409,7 @@ namespace osu.Game.Overlays.Collections
                 renderExploreView(fetchImmediately: true);
             else
                 renderMyCollectionsView();
-        }
+        });
 
         private void renderExploreView(bool fetchImmediately)
         {
@@ -980,20 +983,32 @@ namespace osu.Game.Overlays.Collections
             };
         }
 
+        private void setBodyView(Drawable view) => Schedule(() =>
+        {
+            if (!IsDisposed)
+                bodyHost.Child = view;
+        });
+
+        private void closeFilePickerModal() => Schedule(() =>
+        {
+            if (!IsDisposed)
+                modalHost.Clear();
+        });
+
         private void openDetailView(APIToriiCollection collection)
         {
-            bodyHost.Child = new ToriiCollectionDetailView(
+            setBodyView(new ToriiCollectionDetailView(
                 collection,
                 onBack: () => switchTab(activeTab),
                 onPublishImported: imported =>
                 {
                     openPublishView(imported.Name, string.Empty, imported.Items ?? new List<APIToriiCollectionItem>());
                 },
-                onDeleted: _ =>
+                onDeleted: _ => Schedule(() =>
                 {
-                    if (activeTab == ActiveTab.Explore)
+                    if (!IsDisposed && activeTab == ActiveTab.Explore)
                         fetchExplorePage(reset: true);
-                });
+                })));
         }
 
         private void openLocalDetail(Guid collectionId)
@@ -1026,25 +1041,34 @@ namespace osu.Game.Overlays.Collections
 
         private void openPublishView(string name, string description, List<APIToriiCollectionItem> items)
         {
-            bodyHost.Child = new ToriiCollectionPublishView(
+            setBodyView(new ToriiCollectionPublishView(
                 name,
                 description,
                 items,
-                onPublished: created =>
+                onPublished: created => Schedule(() =>
                 {
+                    if (IsDisposed)
+                        return;
+
                     activeTab = ActiveTab.Explore;
                     exploreTabChip.Active = true;
                     myCollectionsTabChip.Active = false;
                     openDetailView(created);
-                },
-                onCancel: () => switchTab(activeTab));
+                }),
+                onCancel: () => switchTab(activeTab)));
         }
 
-        private void openFilePickerModal()
+        private void openFilePickerModal() => Schedule(() =>
         {
+            if (IsDisposed)
+                return;
+
             modalHost.Child = new ToriiCollectionFilePickerModal(
-                onFileSelected: filePath =>
+                onFileSelected: filePath => Schedule(() =>
                 {
+                    if (IsDisposed)
+                        return;
+
                     try
                     {
                         var importer = new ToriiCollectionFileImporter(
@@ -1057,9 +1081,9 @@ namespace osu.Game.Overlays.Collections
                     {
                         notifications?.Post(new SimpleErrorNotification { Text = $"Could not import file: {ex.Message}" });
                     }
-                },
-                onClose: () => modalHost.Clear());
-        }
+                }),
+                onClose: closeFilePickerModal);
+        });
 
         private partial class DismissDimLayer : CompositeDrawable
         {

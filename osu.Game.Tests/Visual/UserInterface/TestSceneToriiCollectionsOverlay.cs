@@ -104,6 +104,24 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddUntilStep("publish view mounted cleanly", () =>
                 overlay.ChildrenOfType<ToriiCollectionPublishView>().Any(v => v.IsLoaded));
 
+            AddStep("simulate publish success transitioning back to detail view", () =>
+            {
+                var pub = overlay.ChildrenOfType<ToriiCollectionPublishView>().First();
+                pub.SimulatePublishSuccessForTest(new APIToriiCollection
+                {
+                    Id = 999,
+                    Name = "Test Tech Pack",
+                    AuthorUsername = "Tester",
+                    Ruleset = "osu",
+                    BeatmapCount = 2,
+                    BeatmapSetCount = 2,
+                    Items = sampleItems,
+                });
+            });
+            AddUntilStep("detail view mounted after publish without ObjectDisposedException", () =>
+                overlay.ChildrenOfType<ToriiCollectionDetailView>().Any(v => v.IsLoaded));
+            AddWaitStep("advance frames after publish swap", 3);
+
             AddStep("hide overlay cleanly", () => overlay.Hide());
             AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
         }
