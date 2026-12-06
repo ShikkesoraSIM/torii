@@ -80,6 +80,9 @@ namespace osu.Game.Overlays.Collections
         private string? selectedLocalBannerPath;
         private Container bannerPreviewHost = null!;
         private OsuSpriteText bannerSourceLabel = null!;
+        private ToriiCollectionButton? uploadBannerButton;
+        private ToriiCollectionButton randomBannerButton = null!;
+        private ToriiCollectionButton autoBannerButton = null!;
 
         private readonly HashSet<string> selectedTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private OsuSpriteText statsSummaryText = null!;
@@ -544,24 +547,27 @@ namespace osu.Game.Overlays.Collections
 
             if (onPickBannerImage != null)
             {
-                buttons.Add(new ToriiCollectionButton("Upload Image", ToriiCollectionsPalette.AccentViolet, primary: true, icon: FontAwesome.Solid.Upload, height: 23f, fontSize: 10f, horizontalPadding: 8f)
+                uploadBannerButton = new ToriiCollectionButton("Upload Image", ToriiCollectionsPalette.AccentViolet, primary: false, icon: FontAwesome.Solid.Upload, height: 23f, fontSize: 10f, horizontalPadding: 8f)
                 {
                     TooltipText = "Choose a custom PNG, JPG, or WebP banner image from your PC (max 4 MB)",
                     Action = () => onPickBannerImage(applyCustomBannerFile),
-                });
+                };
+                buttons.Add(uploadBannerButton);
             }
 
-            buttons.Add(new ToriiCollectionButton("Random", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.Random, height: 23f, fontSize: 10f, horizontalPadding: 8f)
+            randomBannerButton = new ToriiCollectionButton("Random", ToriiCollectionsPalette.AccentPrimary, primary: false, icon: FontAwesome.Solid.Random, height: 23f, fontSize: 10f, horizontalPadding: 8f)
             {
                 TooltipText = "Use a random beatmap cover from this collection as the banner",
                 Action = pickRandomMapBanner,
-            });
+            };
+            buttons.Add(randomBannerButton);
 
-            buttons.Add(new ToriiCollectionButton("Auto", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.Magic, height: 23f, fontSize: 10f, horizontalPadding: 8f)
+            autoBannerButton = new ToriiCollectionButton("Auto", ToriiCollectionsPalette.AccentPrimary, primary: false, icon: FontAwesome.Solid.Magic, height: 23f, fontSize: 10f, horizontalPadding: 8f)
             {
                 TooltipText = "Use the automatic beatmap cover banner",
                 Action = useAutoBanner,
-            });
+            };
+            buttons.Add(autoBannerButton);
 
             return buttons.ToArray();
         }
@@ -645,6 +651,11 @@ namespace osu.Game.Overlays.Collections
 
             var included = getIncludedItems();
             int firstSetId = included.FirstOrDefault(i => i.BeatmapSetId > 0)?.BeatmapSetId ?? 0;
+
+            if (uploadBannerButton != null)
+                uploadBannerButton.Primary = bannerMode == BannerSourceMode.CustomImage;
+            randomBannerButton.Primary = bannerMode == BannerSourceMode.RandomMap;
+            autoBannerButton.Primary = bannerMode == BannerSourceMode.AutoFirstMap;
 
             switch (bannerMode)
             {
@@ -1048,70 +1059,81 @@ namespace osu.Game.Overlays.Collections
                         RelativeSizeAxes = Axes.Both,
                         Colour = ToriiCollectionsPalette.SurfaceCard,
                     },
-                    new Container
+                    new GridContainer
                     {
                         RelativeSizeAxes = Axes.Both,
                         Padding = new MarginPadding { Left = 8f, Right = 6f },
-                        Children = new Drawable[]
+                        RowDimensions = new[] { new Dimension() },
+                        ColumnDimensions = new[]
                         {
-                            new FillFlowContainer
+                            new Dimension(GridSizeMode.Absolute, 50f),
+                            new Dimension(GridSizeMode.Absolute, 8f),
+                            new Dimension(GridSizeMode.Absolute, 122f),
+                            new Dimension(GridSizeMode.Absolute, 8f),
+                            new Dimension(),
+                            new Dimension(GridSizeMode.Absolute, 6f),
+                            new Dimension(GridSizeMode.Absolute, 26f),
+                        },
+                        Content = new[]
+                        {
+                            new Drawable[]
                             {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(8f, 0),
-                                Children = new Drawable[]
+                                new ToriiBeatmapCoverThumbnail(group.BeatmapSetId, new Vector2(50f, 32f), cornerRadius: 5f)
                                 {
-                                    new ToriiBeatmapCoverThumbnail(group.BeatmapSetId, new Vector2(50f, 32f), cornerRadius: 5f)
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                },
+                                Empty(),
+                                new Container
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Child = new ToriiStarRatingRangePill(group.MinStars, group.MaxStars, height: 20f)
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
                                     },
-                                    new ToriiStarRatingRangePill(group.MinStars, group.MaxStars, height: 20f)
+                                },
+                                Empty(),
+                                new FillFlowContainer
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Direction = FillDirection.Vertical,
+                                    Spacing = new Vector2(0, 1f),
+                                    Children = new Drawable[]
                                     {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                    },
-                                    new FillFlowContainer
-                                    {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                        AutoSizeAxes = Axes.Both,
-                                        Direction = FillDirection.Vertical,
-                                        Spacing = new Vector2(0, 1f),
-                                        Children = new Drawable[]
+                                        new TruncatingSpriteText
                                         {
-                                            new TruncatingSpriteText
-                                            {
-                                                Text = primaryTitle,
-                                                Font = OsuFont.Torus.With(size: 12.5f, weight: hasTitle ? FontWeight.SemiBold : FontWeight.Medium),
-                                                Colour = hasTitle ? ToriiCollectionsPalette.TextPrimary : ToriiCollectionsPalette.TextSecondary,
-                                                MaxWidth = 285f,
-                                            },
-                                            new TruncatingSpriteText
-                                            {
-                                                Text = subtitleLine,
-                                                Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Medium),
-                                                Colour = ToriiCollectionsPalette.TextMuted,
-                                                MaxWidth = 285f,
-                                                Alpha = string.IsNullOrEmpty(subtitleLine) ? 0f : 1f,
-                                            },
+                                            RelativeSizeAxes = Axes.X,
+                                            Text = primaryTitle,
+                                            Font = OsuFont.Torus.With(size: 12.5f, weight: hasTitle ? FontWeight.SemiBold : FontWeight.Medium),
+                                            Colour = hasTitle ? ToriiCollectionsPalette.TextPrimary : ToriiCollectionsPalette.TextSecondary,
+                                        },
+                                        new TruncatingSpriteText
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            Text = subtitleLine,
+                                            Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Medium),
+                                            Colour = ToriiCollectionsPalette.TextMuted,
+                                            Alpha = string.IsNullOrEmpty(subtitleLine) ? 0f : 1f,
                                         },
                                     },
                                 },
-                            },
-                            new IconButton
-                            {
-                                Anchor = Anchor.CentreRight,
-                                Origin = Anchor.CentreRight,
-                                Size = new Vector2(26f),
-                                Icon = FontAwesome.Solid.Times,
-                                IconScale = new Vector2(0.60f),
-                                IconColour = Color4.White.Opacity(0.38f),
-                                IconHoverColour = ToriiCollectionsPalette.AccentDanger,
-                                TooltipText = multiDiff ? $"Exclude all {group.Items.Count} diffs in this beatmapset" : "Exclude this beatmap from upload",
-                                Action = () => onExclude(group),
+                                Empty(),
+                                new IconButton
+                                {
+                                    Anchor = Anchor.CentreRight,
+                                    Origin = Anchor.CentreRight,
+                                    Size = new Vector2(26f),
+                                    Icon = FontAwesome.Solid.Times,
+                                    IconScale = new Vector2(0.60f),
+                                    IconColour = Color4.White.Opacity(0.38f),
+                                    IconHoverColour = ToriiCollectionsPalette.AccentDanger,
+                                    TooltipText = multiDiff ? $"Exclude all {group.Items.Count} diffs in this beatmapset" : "Exclude this beatmap from upload",
+                                    Action = () => onExclude(group),
+                                },
                             },
                         },
                     },

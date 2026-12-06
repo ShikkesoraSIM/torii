@@ -86,7 +86,12 @@ namespace osu.Game.Collections
                 return null;
 
             if (!string.IsNullOrWhiteSpace(localFilePath) && File.Exists(localFilePath))
-                return bannerTextureStore.Get("f:" + localFilePath);
+            {
+                long ticks = 0;
+                try { ticks = File.GetLastWriteTimeUtc(localFilePath).Ticks; }
+                catch { }
+                return bannerTextureStore.Get($"f:{ticks}:{localFilePath}");
+            }
 
             if (!string.IsNullOrWhiteSpace(bannerUrl))
             {
@@ -277,10 +282,12 @@ namespace osu.Game.Collections
 
         private sealed class DiskCachedCoverResourceStore : IResourceStore<byte[]>
         {
+            private static readonly TimeSpan retry_cooldown = TimeSpan.FromSeconds(30);
+
             private readonly Storage coversStorage;
             private readonly string apiRoot;
             private readonly SemaphoreSlim fetchGate = new SemaphoreSlim(max_concurrent_fetches, max_concurrent_fetches);
-            private readonly ConcurrentDictionary<int, byte> failedSetIds = new ConcurrentDictionary<int, byte>();
+            private readonly ConcurrentDictionary<int, DateTime> failedSetCooldown = new ConcurrentDictionary<int, DateTime>();
             private bool disposed;
 
             public DiskCachedCoverResourceStore(Storage coversStorage, string apiRoot)
@@ -312,7 +319,7 @@ namespace osu.Game.Collections
                 {
                 }
 
-                if (failedSetIds.ContainsKey(setId))
+                if (failedSetCooldown.TryGetValue(setId, out var retryAfter) && DateTime.UtcNow < retryAfter)
                     return null;
 
                 bool acquired = false;
@@ -321,23 +328,25 @@ namespace osu.Game.Collections
                     await fetchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
                     acquired = true;
 
-                    if (disposed || failedSetIds.ContainsKey(setId))
+                    if (disposed || (failedSetCooldown.TryGetValue(setId, out retryAfter) && DateTime.UtcNow < retryAfter))
                         return null;
 
                     string url = $"{apiRoot}/api/v2/beatmapsets/{setId}/covers/list.jpg";
                     using var resp = await shared_http.GetAsync(url, cancellationToken).ConfigureAwait(false);
                     if (!resp.IsSuccessStatusCode)
                     {
-                        failedSetIds[setId] = 0;
+                        failedSetCooldown[setId] = DateTime.UtcNow + retry_cooldown;
                         return null;
                     }
 
                     byte[] bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                     if (bytes.Length <= 256)
                     {
-                        failedSetIds[setId] = 0;
+                        failedSetCooldown[setId] = DateTime.UtcNow + retry_cooldown;
                         return null;
                     }
+
+                    failedSetCooldown.TryRemove(setId, out _);
 
                     try
                     {
@@ -354,7 +363,7 @@ namespace osu.Game.Collections
                 }
                 catch
                 {
-                    failedSetIds[setId] = 0;
+                    failedSetCooldown[setId] = DateTime.UtcNow + retry_cooldown;
                     return null;
                 }
                 finally
@@ -384,10 +393,12 @@ namespace osu.Game.Collections
 
         private sealed class DiskCachedBannerResourceStore : IResourceStore<byte[]>
         {
+            private static readonly TimeSpan retry_cooldown = TimeSpan.FromSeconds(30);
+
             private readonly Storage bannersStorage;
             private readonly string apiRoot;
             private readonly SemaphoreSlim fetchGate = new SemaphoreSlim(max_concurrent_fetches, max_concurrent_fetches);
-            private readonly ConcurrentDictionary<string, byte> failedKeys = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+            private readonly ConcurrentDictionary<string, DateTime> failedKeyCooldown = new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
             private bool disposed;
 
             public DiskCachedBannerResourceStore(Storage bannersStorage, string apiRoot)
@@ -403,10 +414,11 @@ namespace osu.Game.Collections
                 if (disposed || string.IsNullOrWhiteSpace(name))
                     return null;
 
-                // Local file preview (before uploading custom banner)
+                // Local file preview (before uploading custom banner). Format: "f:{ticks}:{fullPath}"
                 if (name.StartsWith("f:", StringComparison.Ordinal))
                 {
-                    string localPath = name.Substring(2);
+                    int sep = name.IndexOf(':', 2);
+                    string localPath = sep > 2 ? name.Substring(sep + 1) : name.Substring(2);
                     try
                     {
                         if (File.Exists(localPath))
@@ -455,7 +467,7 @@ namespace osu.Game.Collections
                 {
                 }
 
-                if (failedKeys.ContainsKey(name))
+                if (failedKeyCooldown.TryGetValue(name, out var retryAfter) && DateTime.UtcNow < retryAfter)
                     return null;
 
                 bool acquired = false;
@@ -464,22 +476,24 @@ namespace osu.Game.Collections
                     await fetchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
                     acquired = true;
 
-                    if (disposed || failedKeys.ContainsKey(name))
+                    if (disposed || (failedKeyCooldown.TryGetValue(name, out retryAfter) && DateTime.UtcNow < retryAfter))
                         return null;
 
                     using var resp = await shared_http.GetAsync(url, cancellationToken).ConfigureAwait(false);
                     if (!resp.IsSuccessStatusCode)
                     {
-                        failedKeys[name] = 0;
+                        failedKeyCooldown[name] = DateTime.UtcNow + retry_cooldown;
                         return null;
                     }
 
                     byte[] bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                     if (bytes.Length <= 256)
                     {
-                        failedKeys[name] = 0;
+                        failedKeyCooldown[name] = DateTime.UtcNow + retry_cooldown;
                         return null;
                     }
+
+                    failedKeyCooldown.TryRemove(name, out _);
 
                     try
                     {
@@ -496,7 +510,7 @@ namespace osu.Game.Collections
                 }
                 catch
                 {
-                    failedKeys[name] = 0;
+                    failedKeyCooldown[name] = DateTime.UtcNow + retry_cooldown;
                     return null;
                 }
                 finally
