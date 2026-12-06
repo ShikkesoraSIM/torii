@@ -616,6 +616,8 @@ namespace osu.Game.Overlays.Collections
             refreshBannerPreview();
         });
 
+        internal void ApplyDroppedBannerFile(string filePath) => applyCustomBannerFile(filePath);
+
         private void applyCustomBannerFile(string filePath) => Schedule(() =>
         {
             if (IsDisposed || string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
@@ -641,6 +643,8 @@ namespace osu.Game.Overlays.Collections
             bannerMode = BannerSourceMode.CustomImage;
             selectedLocalBannerPath = filePath;
             selectedBannerUrl = null;
+            statusText.Text = $"Banner ready: {Path.GetFileName(filePath)}";
+            statusText.Colour = ToriiCollectionsPalette.AccentSuccess;
             refreshBannerPreview();
         });
 
@@ -1156,6 +1160,7 @@ namespace osu.Game.Overlays.Collections
         private partial class ClickableBannerPreview : OsuClickableContainer
         {
             private readonly Container hoverOverlay;
+            private readonly Container dropHintPill;
 
             public ClickableBannerPreview(out Container previewHost, float height, Action? onClick)
             {
@@ -1164,7 +1169,7 @@ namespace osu.Game.Overlays.Collections
                 if (onClick != null)
                 {
                     Action = onClick;
-                    TooltipText = "Click to upload a custom banner image";
+                    TooltipText = "Drag & drop an image onto Torii, or click to browse";
                 }
 
                 Children = new Drawable[]
@@ -1173,6 +1178,48 @@ namespace osu.Game.Overlays.Collections
                     previewHost = new Container
                     {
                         RelativeSizeAxes = Axes.Both,
+                    },
+                    dropHintPill = new Container
+                    {
+                        Anchor = Anchor.BottomRight,
+                        Origin = Anchor.BottomRight,
+                        AutoSizeAxes = Axes.Both,
+                        Margin = new MarginPadding(7f),
+                        Masking = true,
+                        CornerRadius = 6f,
+                        BorderThickness = 1f,
+                        BorderColour = Color4.White.Opacity(0.14f),
+                        Alpha = 0.86f,
+                        Children = new Drawable[]
+                        {
+                            new Box { RelativeSizeAxes = Axes.Both, Colour = new Color4(10, 12, 20, 175) },
+                            new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(5f, 0),
+                                Padding = new MarginPadding { Horizontal = 7f, Vertical = 3f },
+                                Children = new Drawable[]
+                                {
+                                    new SpriteIcon
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Size = new Vector2(9.5f),
+                                        Icon = FontAwesome.Solid.Upload,
+                                        Colour = ToriiCollectionsPalette.AccentViolet,
+                                    },
+                                    new OsuSpriteText
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Text = "Drag image here to upload",
+                                        Font = OsuFont.Torus.With(size: 9.5f, weight: FontWeight.SemiBold),
+                                        Colour = Color4.White.Opacity(0.88f),
+                                    },
+                                },
+                            },
+                        },
                     },
                     hoverOverlay = new Container
                     {
@@ -1202,7 +1249,7 @@ namespace osu.Game.Overlays.Collections
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
-                                        Text = "Click to upload custom banner",
+                                        Text = "Drag image here or click to browse",
                                         Font = OsuFont.Torus.With(size: 12f, weight: FontWeight.SemiBold),
                                         Colour = Color4.White,
                                     },
@@ -1216,13 +1263,17 @@ namespace osu.Game.Overlays.Collections
             protected override bool OnHover(HoverEvent e)
             {
                 if (Action != null)
+                {
                     hoverOverlay.FadeIn(140, Easing.OutQuint);
+                    dropHintPill.FadeOut(120, Easing.OutQuint);
+                }
                 return base.OnHover(e);
             }
 
             protected override void OnHoverLost(HoverLostEvent e)
             {
                 hoverOverlay.FadeOut(160, Easing.OutQuint);
+                dropHintPill.FadeTo(0.86f, 160, Easing.OutQuint);
                 base.OnHoverLost(e);
             }
         }
