@@ -1021,6 +1021,7 @@ namespace osu.Game.Overlays.Collections
         public readonly APIToriiCollection Collection;
 
         private Box cardBg = null!;
+        private Box hoverSheen = null!;
 
         public ToriiCollectionCard(APIToriiCollection collection, Action<APIToriiCollection> onOpen)
         {
@@ -1054,23 +1055,28 @@ namespace osu.Game.Overlays.Collections
 
             var bodyChildren = new System.Collections.Generic.List<Drawable>
             {
-                // Top row: Title + native Ruleset Icon (no text pill clutter)
+                // Top row: Title + native Ruleset Icon (responsive width, never overlaps icon)
                 new Container
                 {
                     RelativeSizeAxes = Axes.X,
                     Height = 22f,
                     Children = new Drawable[]
                     {
-                        new TruncatingSpriteText
+                        new Container
                         {
-                            Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreLeft,
-                            Text = Collection.Name,
-                            Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.Bold),
-                            Colour = ToriiCollectionsPalette.TextPrimary,
-                            MaxWidth = 310f,
+                            RelativeSizeAxes = Axes.Both,
+                            Padding = new MarginPadding { Right = 26f },
+                            Child = new TruncatingSpriteText
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                RelativeSizeAxes = Axes.X,
+                                Text = Collection.Name,
+                                Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.Bold),
+                                Colour = ToriiCollectionsPalette.TextPrimary,
+                            },
                         },
-                        new ToriiRulesetIconBadge(Collection.Ruleset, iconSize: 18f, tint: Color4.White.Opacity(0.72f))
+                        new ToriiRulesetIconBadge(Collection.Ruleset, iconSize: 18f, tint: Color4.White.Opacity(0.76f))
                         {
                             Anchor = Anchor.CentreRight,
                             Origin = Anchor.CentreRight,
@@ -1080,10 +1086,10 @@ namespace osu.Game.Overlays.Collections
                 // Author / SR / BPM single quiet line
                 new TruncatingSpriteText
                 {
+                    RelativeSizeAxes = Axes.X,
                     Text = metaLine,
                     Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                     Colour = ToriiCollectionsPalette.TextMuted,
-                    MaxWidth = 360f,
                 },
             };
 
@@ -1091,10 +1097,10 @@ namespace osu.Game.Overlays.Collections
             {
                 bodyChildren.Add(new TruncatingSpriteText
                 {
+                    RelativeSizeAxes = Axes.X,
                     Text = Collection.Description,
                     Font = OsuFont.Torus.With(size: 12f),
                     Colour = ToriiCollectionsPalette.TextSecondary,
-                    MaxWidth = 360f,
                 });
             }
 
@@ -1112,10 +1118,10 @@ namespace osu.Game.Overlays.Collections
             {
                 bodyChildren.Add(new TruncatingSpriteText
                 {
+                    RelativeSizeAxes = Axes.X,
                     Text = string.Join("   ", Collection.Tags.Take(5).Select(t => $"#{t}")),
                     Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Medium),
                     Colour = ToriiCollectionsPalette.TextMuted,
-                    MaxWidth = 360f,
                 });
             }
 
@@ -1135,6 +1141,13 @@ namespace osu.Game.Overlays.Collections
                     topScrimAlpha: 0.50f,
                     bottomScrimAlpha: 0.90f));
             }
+
+            layers.Add(hoverSheen = new Box
+            {
+                RelativeSizeAxes = Axes.Both,
+                Colour = Color4.White,
+                Alpha = 0f,
+            });
 
             layers.Add(new Container
             {
@@ -1239,7 +1252,8 @@ namespace osu.Game.Overlays.Collections
         protected override bool OnHover(HoverEvent e)
         {
             cardBg.FadeColour(ToriiCollectionsPalette.SurfaceCardHover, 140, Easing.OutQuint);
-            BorderColour = Color4.White.Opacity(0.22f);
+            hoverSheen.FadeTo(0.055f, 140, Easing.OutQuint);
+            BorderColour = Color4.White.Opacity(0.24f);
             this.ScaleTo(1.008f, 180, Easing.OutQuint);
             return base.OnHover(e);
         }
@@ -1247,6 +1261,7 @@ namespace osu.Game.Overlays.Collections
         protected override void OnHoverLost(HoverLostEvent e)
         {
             cardBg.FadeColour(ToriiCollectionsPalette.SurfaceCard, 180, Easing.OutQuint);
+            hoverSheen.FadeOut(180, Easing.OutQuint);
             BorderColour = ToriiCollectionsPalette.BorderSubtle;
             this.ScaleTo(1f, 200, Easing.OutQuint);
             base.OnHoverLost(e);

@@ -415,7 +415,7 @@ namespace osu.Game.Overlays.Collections
 
         internal void OpenEditViewForTest(APIToriiCollection collection) => openEditView(collection, returnToDetail: false);
 
-        private void switchTab(ActiveTab tab) => Schedule(() =>
+        private void switchTab(ActiveTab tab, bool animate = true) => Schedule(() =>
         {
             if (IsDisposed)
                 return;
@@ -426,14 +426,14 @@ namespace osu.Game.Overlays.Collections
             myUploadsTabChip.Active = tab == ActiveTab.MyUploads;
 
             if (tab == ActiveTab.Explore)
-                renderExploreView(fetchImmediately: true);
+                renderExploreView(fetchImmediately: true, animate: animate);
             else if (tab == ActiveTab.MyCollections)
-                renderMyCollectionsView();
+                renderMyCollectionsView(animate: animate);
             else
-                renderMyUploadsView();
+                renderMyUploadsView(animate: animate);
         });
 
-        private void renderExploreView(bool fetchImmediately)
+        private void renderExploreView(bool fetchImmediately, bool animate = false)
         {
             var rulesetOptions = new Dictionary<string, ToriiSegmentedOption>();
             var sortOptions = new Dictionary<string, ToriiSegmentedOption>();
@@ -615,7 +615,7 @@ namespace osu.Game.Overlays.Collections
                 },
             };
 
-            bodyHost.Child = new GridContainer
+            var view = new GridContainer
             {
                 RelativeSizeAxes = Axes.Both,
                 RowDimensions = new[]
@@ -729,6 +729,10 @@ namespace osu.Game.Overlays.Collections
                 },
             };
 
+            bodyHost.Child = view;
+            if (animate)
+                ToriiCollectionsMotion.AnimateViewEnter(view, forward: false);
+
             searchBox.Current.BindValueChanged(e =>
             {
                 searchQuery = e.NewValue;
@@ -818,9 +822,9 @@ namespace osu.Game.Overlays.Collections
             api.Queue(req);
         }
 
-        private void renderMyCollectionsView()
+        private void renderMyCollectionsView(bool animate = false)
         {
-            bodyHost.Child = new GridContainer
+            var view = new GridContainer
             {
                 RelativeSizeAxes = Axes.Both,
                 RowDimensions = new[]
@@ -943,6 +947,10 @@ namespace osu.Game.Overlays.Collections
                     },
                 },
             };
+
+            bodyHost.Child = view;
+            if (animate)
+                ToriiCollectionsMotion.AnimateViewEnter(view, forward: false);
 
             quickCreateNameBox.OnCommit += (_, _) => handleQuickCreate();
             refreshLocalCollectionsList();
@@ -1150,9 +1158,9 @@ namespace osu.Game.Overlays.Collections
                 headerIcon: FontAwesome.Solid.Image);
         });
 
-        private void renderMyUploadsView()
+        private void renderMyUploadsView(bool animate = false)
         {
-            bodyHost.Child = new GridContainer
+            var view = new GridContainer
             {
                 RelativeSizeAxes = Axes.Both,
                 RowDimensions = new[]
@@ -1256,6 +1264,10 @@ namespace osu.Game.Overlays.Collections
                     },
                 },
             };
+
+            bodyHost.Child = view;
+            if (animate)
+                ToriiCollectionsMotion.AnimateViewEnter(view, forward: false);
 
             fetchMyUploads();
         }

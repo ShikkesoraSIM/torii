@@ -63,6 +63,9 @@ namespace osu.Game.Overlays.Collections
         private ToriiGlassTextBox descriptionBox = null!;
         private Container bannerPreviewHost = null!;
         private OsuSpriteText bannerSourceLabel = null!;
+        private ToriiCollectionButton? uploadBannerButton;
+        private ToriiCollectionButton randomBannerButton = null!;
+        private ToriiCollectionButton autoBannerButton = null!;
         private OsuSpriteText statusText = null!;
         private ToriiCollectionButton saveButton = null!;
 
@@ -562,24 +565,27 @@ namespace osu.Game.Overlays.Collections
 
             if (onPickBannerImage != null)
             {
-                buttons.Add(new ToriiCollectionButton("Upload Image", ToriiCollectionsPalette.AccentViolet, primary: true, icon: FontAwesome.Solid.Upload, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
+                uploadBannerButton = new ToriiCollectionButton("Upload Image", ToriiCollectionsPalette.AccentViolet, primary: false, icon: FontAwesome.Solid.Upload, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
                 {
                     TooltipText = "Choose a PNG, JPG, or WebP banner image from your PC (max 4 MB)",
                     Action = () => onPickBannerImage(applyCustomBannerFile),
-                });
+                };
+                buttons.Add(uploadBannerButton);
             }
 
-            buttons.Add(new ToriiCollectionButton("Random Cover", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.Random, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
+            randomBannerButton = new ToriiCollectionButton("Random Cover", ToriiCollectionsPalette.AccentPrimary, primary: false, icon: FontAwesome.Solid.Random, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
             {
                 TooltipText = "Use a random beatmap cover from this collection as the banner",
                 Action = pickRandomMapBanner,
-            });
+            };
+            buttons.Add(randomBannerButton);
 
-            buttons.Add(new ToriiCollectionButton("Auto", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.Magic, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
+            autoBannerButton = new ToriiCollectionButton("Auto", ToriiCollectionsPalette.AccentPrimary, primary: false, icon: FontAwesome.Solid.Magic, height: 24f, fontSize: 10.5f, horizontalPadding: 9f)
             {
                 TooltipText = "Reset to the automatic beatmap cover banner",
                 Action = useAutoBanner,
-            });
+            };
+            buttons.Add(autoBannerButton);
 
             return buttons.ToArray();
         }
@@ -660,6 +666,11 @@ namespace osu.Game.Overlays.Collections
 
             int firstSetId = availableSetIds.FirstOrDefault();
 
+            if (uploadBannerButton != null)
+                uploadBannerButton.Primary = bannerMode == BannerMode.CustomImage || (bannerMode == BannerMode.KeepCurrent && !string.IsNullOrWhiteSpace(collection.BannerUrl) && collection.BannerUrl.Contains("/collection_banners/", StringComparison.OrdinalIgnoreCase));
+            randomBannerButton.Primary = bannerMode == BannerMode.RandomMap || (bannerMode == BannerMode.KeepCurrent && !string.IsNullOrWhiteSpace(collection.BannerUrl) && collection.BannerUrl.Contains("/beatmapsets/", StringComparison.OrdinalIgnoreCase));
+            autoBannerButton.Primary = bannerMode == BannerMode.AutoFirstMap;
+
             switch (bannerMode)
             {
                 case BannerMode.CustomImage when !string.IsNullOrWhiteSpace(selectedLocalBannerPath):
@@ -668,7 +679,10 @@ namespace osu.Game.Overlays.Collections
                     break;
 
                 case BannerMode.RandomMap when selectedBannerSetId > 0:
-                    bannerSourceLabel.Text = $"Beatmapset #{selectedBannerSetId}";
+                    var match = collection.Items?.FirstOrDefault(i => i.BeatmapSetId == selectedBannerSetId && !string.IsNullOrWhiteSpace(i.Title));
+                    bannerSourceLabel.Text = match != null
+                        ? $"Cover: {(string.IsNullOrWhiteSpace(match.Artist) ? "" : match.Artist + " - ")}{match.Title}"
+                        : $"Cover: Beatmapset #{selectedBannerSetId}";
                     bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, selectedBannerSetId, null, topScrimAlpha: 0.12f, bottomScrimAlpha: 0.34f, lazyLoad: false);
                     break;
 

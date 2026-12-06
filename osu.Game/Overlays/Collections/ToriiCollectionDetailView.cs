@@ -1116,73 +1116,84 @@ namespace osu.Game.Overlays.Collections
                         RelativeSizeAxes = Axes.Both,
                         Colour = ToriiCollectionsPalette.SurfaceCard,
                     },
-                    new Container
+                    new GridContainer
                     {
                         RelativeSizeAxes = Axes.Both,
                         Padding = new MarginPadding { Horizontal = 10f },
-                        Children = new Drawable[]
+                        RowDimensions = new[] { new Dimension() },
+                        ColumnDimensions = new[]
                         {
-                            new FillFlowContainer
+                            new Dimension(GridSizeMode.Absolute, 58f),
+                            new Dimension(GridSizeMode.Absolute, 10f),
+                            new Dimension(GridSizeMode.Absolute, 124f),
+                            new Dimension(GridSizeMode.Absolute, 10f),
+                            new Dimension(),
+                            new Dimension(GridSizeMode.Absolute, 10f),
+                            new Dimension(GridSizeMode.AutoSize),
+                        },
+                        Content = new[]
+                        {
+                            new Drawable[]
                             {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(10f, 0),
-                                Children = new Drawable[]
+                                new ToriiBeatmapCoverThumbnail(group.BeatmapSetId, new Vector2(58f, 36f), cornerRadius: 6f)
                                 {
-                                    new ToriiBeatmapCoverThumbnail(group.BeatmapSetId, new Vector2(58f, 36f), cornerRadius: 6f)
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                },
+                                Empty(),
+                                new Container
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Child = new ToriiStarRatingRangePill(group.MinStars, group.MaxStars, height: 22f)
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
                                     },
-                                    new ToriiStarRatingRangePill(group.MinStars, group.MaxStars, height: 22f)
+                                },
+                                Empty(),
+                                new FillFlowContainer
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Direction = FillDirection.Vertical,
+                                    Spacing = new Vector2(0, 1f),
+                                    Children = new Drawable[]
                                     {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                    },
-                                    new FillFlowContainer
-                                    {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                        AutoSizeAxes = Axes.Both,
-                                        Direction = FillDirection.Vertical,
-                                        Spacing = new Vector2(0, 1f),
-                                        Children = new Drawable[]
+                                        new TruncatingSpriteText
                                         {
-                                            new TruncatingSpriteText
-                                            {
-                                                Text = primaryTitle,
-                                                Font = OsuFont.Torus.With(size: 13f, weight: hasTitle ? FontWeight.SemiBold : FontWeight.Medium),
-                                                Colour = hasTitle ? ToriiCollectionsPalette.TextPrimary : ToriiCollectionsPalette.TextSecondary,
-                                                MaxWidth = 430f,
-                                            },
-                                            new TruncatingSpriteText
-                                            {
-                                                Text = subtitleLine,
-                                                Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.Medium),
-                                                Colour = ToriiCollectionsPalette.TextMuted,
-                                                MaxWidth = 430f,
-                                                Alpha = string.IsNullOrEmpty(subtitleLine) ? 0f : 1f,
-                                            },
+                                            RelativeSizeAxes = Axes.X,
+                                            Text = primaryTitle,
+                                            Font = OsuFont.Torus.With(size: 13f, weight: hasTitle ? FontWeight.SemiBold : FontWeight.Medium),
+                                            Colour = hasTitle ? ToriiCollectionsPalette.TextPrimary : ToriiCollectionsPalette.TextSecondary,
+                                        },
+                                        new TruncatingSpriteText
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            Text = subtitleLine,
+                                            Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.Medium),
+                                            Colour = ToriiCollectionsPalette.TextMuted,
+                                            Alpha = string.IsNullOrEmpty(subtitleLine) ? 0f : 1f,
                                         },
                                     },
                                 },
-                            },
-                            new Container
-                            {
-                                Anchor = Anchor.CentreRight,
-                                Origin = Anchor.CentreRight,
-                                AutoSizeAxes = Axes.Both,
-                                Masking = true,
-                                CornerRadius = 5f,
-                                Children = new Drawable[]
+                                Empty(),
+                                new Container
                                 {
-                                    statusBg = new Box { RelativeSizeAxes = Axes.Both },
-                                    statusText = new OsuSpriteText
+                                    Anchor = Anchor.CentreRight,
+                                    Origin = Anchor.CentreRight,
+                                    AutoSizeAxes = Axes.Both,
+                                    Masking = true,
+                                    CornerRadius = 5f,
+                                    Children = new Drawable[]
                                     {
-                                        Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
-                                        Margin = new MarginPadding { Horizontal = 8f, Vertical = 3f },
+                                        statusBg = new Box { RelativeSizeAxes = Axes.Both },
+                                        statusText = new OsuSpriteText
+                                        {
+                                            Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
+                                            Margin = new MarginPadding { Horizontal = 8f, Vertical = 3f },
+                                        },
                                     },
                                 },
                             },

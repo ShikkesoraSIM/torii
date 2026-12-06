@@ -342,7 +342,7 @@ namespace osu.Game.Online.API.Requests
         {
             var req = base.CreateWebRequest();
             req.Method = HttpMethod.Post;
-            req.AddFile("file", File.ReadAllBytes(filePath));
+            req.AddFile("file", File.ReadAllBytes(filePath), Path.GetFileName(filePath));
             return req;
         }
 
