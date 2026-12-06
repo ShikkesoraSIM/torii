@@ -277,11 +277,27 @@ namespace osu.Game.Overlays.Collections
                                                         Spacing = new Vector2(0, 4f),
                                                         Children = new Drawable[]
                                                         {
-                                                            new OsuSpriteText
+                                                            new FillFlowContainer
                                                             {
-                                                                Text = collection.Name,
-                                                                Font = OsuFont.Torus.With(size: 20f, weight: FontWeight.Bold),
-                                                                Colour = ToriiCollectionsPalette.TextPrimary,
+                                                                AutoSizeAxes = Axes.Both,
+                                                                Direction = FillDirection.Horizontal,
+                                                                Spacing = new Vector2(8f, 0),
+                                                                Children = new Drawable[]
+                                                                {
+                                                                    new ToriiRulesetIconBadge(collection.Ruleset, iconSize: 19f, tint: Color4.White.Opacity(0.80f))
+                                                                    {
+                                                                        Anchor = Anchor.CentreLeft,
+                                                                        Origin = Anchor.CentreLeft,
+                                                                    },
+                                                                    new OsuSpriteText
+                                                                    {
+                                                                        Anchor = Anchor.CentreLeft,
+                                                                        Origin = Anchor.CentreLeft,
+                                                                        Text = collection.Name,
+                                                                        Font = OsuFont.Torus.With(size: 20f, weight: FontWeight.Bold),
+                                                                        Colour = ToriiCollectionsPalette.TextPrimary,
+                                                                    },
+                                                                },
                                                             },
                                                             metaSummaryText = new OsuSpriteText
                                                             {
@@ -567,7 +583,6 @@ namespace osu.Game.Overlays.Collections
 
         private string buildMetaSummaryLine()
         {
-            string rulesetName = ToriiCollectionsPalette.FormatRulesetDisplayName(collection.Ruleset);
             string srSummary = collection.MaxStars > 0
                 ? $"{collection.MinStars:0.0}* - {collection.MaxStars:0.0}* (avg {collection.AvgStars:0.0}*)"
                 : string.Empty;
@@ -575,13 +590,13 @@ namespace osu.Game.Overlays.Collections
                 ? $"{collection.MinBpm:0}-{collection.MaxBpm:0} BPM"
                 : string.Empty;
 
-            var parts = new List<string> { $"by {collection.AuthorUsername}", rulesetName };
+            var parts = new List<string> { $"by {collection.AuthorUsername}" };
             if (!string.IsNullOrEmpty(srSummary))
                 parts.Add(srSummary);
             if (!string.IsNullOrEmpty(bpmSummary))
                 parts.Add(bpmSummary);
 
-            return string.Join("   ", parts);
+            return string.Join("  /  ", parts);
         }
 
         private void refreshHistogramAndMeta()
