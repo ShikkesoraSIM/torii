@@ -37,6 +37,9 @@ namespace osu.Game.Collections
         [Resolved]
         private MusicController? musicController { get; set; }
 
+        [Resolved(CanBeNull = true)]
+        private osu.Game.Overlays.Collections.ToriiCollectionsOverlay? toriiCollectionsOverlay { get; set; }
+
         public ManageCollectionsDialog()
         {
             Anchor = Anchor.Centre;
@@ -80,6 +83,18 @@ namespace osu.Game.Collections
                                     AutoSizeAxes = Axes.Y,
                                     Children = new Drawable[]
                                     {
+                                        new osu.Game.Overlays.Collections.ToriiCollectionButton("Explore / Share / .osdb", osu.Game.Overlays.Collections.ToriiCollectionsPalette.AccentPrimary, primary: true, icon: FontAwesome.Solid.LayerGroup, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                        {
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                            X = 12f,
+                                            TooltipText = "Browse community collections, publish yours, or import .osdb / collection.db",
+                                            Action = () =>
+                                            {
+                                                State.Value = Visibility.Hidden;
+                                                toriiCollectionsOverlay?.Show();
+                                            },
+                                        },
                                         new OsuSpriteText
                                         {
                                             Anchor = Anchor.Centre,

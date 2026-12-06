@@ -297,6 +297,7 @@ namespace osu.Game.Overlays.Toolbar
                                             // torii: News / Changelog / Wiki sacados del toolbar (no los usamos).
                                             new ToolbarRankingsButton(),
                                             new ToolbarBeatmapListingButton(),
+                                            new ToolbarCollectionsButton(),
                                             new ToolbarChatButton(),
                                             new ToolbarSocialButton(),
                                             new ToolbarMusicButton(),

@@ -1,0 +1,739 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using osu.Framework.Allocation;
+using osu.Framework.Extensions.Color4Extensions;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
+using osu.Game.Collections;
+using osu.Game.Graphics;
+using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Sprites;
+using osu.Game.Online.API;
+using osu.Game.Online.API.Requests;
+using osu.Game.Overlays.Notifications;
+using osuTK;
+using osuTK.Graphics;
+
+namespace osu.Game.Overlays.Collections
+{
+    /// <summary>
+    /// Full collection detail view with SR histogram, 1-click Acquire (Add + Download Missing),
+    /// No Video toggle, Like, Export .osdb, Publish (for local imports), Delete (for authors),
+    /// and a live owned/downloading status beatmap list.
+    /// </summary>
+    internal partial class ToriiCollectionDetailView : CompositeDrawable
+    {
+        private readonly APIToriiCollection collection;
+        private readonly Action onBack;
+        private readonly Action<APIToriiCollection>? onPublishImported;
+        private readonly Action<long>? onDeleted;
+
+        [Resolved]
+        private ToriiCollectionDownloadManager downloadManager { get; set; } = null!;
+
+        [Resolved]
+        private IAPIProvider api { get; set; } = null!;
+
+        [Resolved]
+        private OsuColour colours { get; set; } = null!;
+
+        [Resolved(CanBeNull = true)]
+        private BeatmapSetOverlay? beatmapSetOverlay { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private INotificationOverlay? notifications { get; set; }
+
+        private bool noVideo = true;
+        private bool liked;
+        private int likesCount;
+        private List<APIToriiCollectionItem> items = new List<APIToriiCollectionItem>();
+        private LocalOwnedIndex ownedIndex;
+
+        private ToriiCollectionButton acquireButton = null!;
+        private ToriiCollectionChip noVideoChip = null!;
+        private ToriiCollectionButton likeButton = null!;
+        private OsuSpriteText ownedSummaryText = null!;
+        private FillFlowContainer beatmapsFlow = null!;
+        private OsuSpriteText loadingText = null!;
+
+        public ToriiCollectionDetailView(
+            APIToriiCollection collection,
+            Action onBack,
+            Action<APIToriiCollection>? onPublishImported = null,
+            Action<long>? onDeleted = null)
+        {
+            this.collection = collection;
+            this.onBack = onBack;
+            this.onPublishImported = onPublishImported;
+            this.onDeleted = onDeleted;
+
+            liked = collection.LikedByMe;
+            likesCount = collection.LikesCount;
+            if (collection.Items != null)
+                items = new List<APIToriiCollectionItem>(collection.Items);
+
+            RelativeSizeAxes = Axes.Both;
+        }
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            ownedIndex = downloadManager.BuildOwnedIndex();
+            Color4 accent = ToriiCollectionsPalette.GetRulesetAccent(collection.Ruleset);
+            bool isOnline = collection.Id > 0;
+            bool isAuthor = isOnline && api.IsLoggedIn && api.LocalUser.Value.Id == collection.AuthorId;
+
+            var topActionFlow = new FillFlowContainer
+            {
+                Anchor = Anchor.CentreRight,
+                Origin = Anchor.CentreRight,
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(6f, 0),
+            };
+
+            if (isOnline)
+            {
+                likeButton = new ToriiCollectionButton(
+                    $"{likesCount}",
+                    liked ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextMuted,
+                    primary: liked,
+                    icon: FontAwesome.Solid.Heart,
+                    height: 28f,
+                    fontSize: 11.5f,
+                    horizontalPadding: 10f)
+                {
+                    TooltipText = "Like this collection",
+                    Action = toggleLike,
+                };
+                topActionFlow.Add(likeButton);
+            }
+
+            topActionFlow.Add(new ToriiCollectionButton("Export .osdb", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.FileExport, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+            {
+                TooltipText = "Save this collection as a portable .osdb file",
+                Action = () =>
+                {
+                    if (items.Count > 0)
+                        downloadManager.ExportCollectionToOsdb(collection.Name, items);
+                },
+            });
+
+            if (!isOnline && onPublishImported != null)
+            {
+                topActionFlow.Add(new ToriiCollectionButton("Publish to Torii", ToriiCollectionsPalette.AccentViolet, primary: true, icon: FontAwesome.Solid.CloudUploadAlt, height: 28f, fontSize: 11.5f, horizontalPadding: 11f)
+                {
+                    TooltipText = "Share this imported collection with the Torii community",
+                    Action = () => onPublishImported(collection),
+                });
+            }
+
+            if (isAuthor)
+            {
+                topActionFlow.Add(new ToriiCollectionButton("Delete", ToriiCollectionsPalette.AccentDanger, icon: FontAwesome.Solid.Trash, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                {
+                    TooltipText = "Delete this published collection",
+                    Action = deleteCollection,
+                });
+            }
+
+            var tagsFlow = new FillFlowContainer
+            {
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(5f, 0),
+            };
+
+            foreach (string tag in collection.Tags)
+            {
+                tagsFlow.Add(new Container
+                {
+                    AutoSizeAxes = Axes.Both,
+                    Masking = true,
+                    CornerRadius = 4f,
+                    Children = new Drawable[]
+                    {
+                        new Box { RelativeSizeAxes = Axes.Both, Colour = accent.Opacity(0.16f) },
+                        new OsuSpriteText
+                        {
+                            Text = $"#{tag}",
+                            Font = OsuFont.Default.With(size: 10.5f, weight: FontWeight.SemiBold),
+                            Colour = accent.Lighten(0.18f),
+                            Margin = new MarginPadding { Horizontal = 6f, Vertical = 2f },
+                        },
+                    },
+                });
+            }
+
+            string srSummary = collection.MaxStars > 0 ? $"{collection.MinStars:0.0}* - {collection.MaxStars:0.0}* (avg {collection.AvgStars:0.0}*)" : "Unrated";
+            string bpmSummary = collection.MaxBpm > 0 ? $"{collection.MinBpm:0}-{collection.MaxBpm:0} BPM" : string.Empty;
+
+            InternalChild = new GridContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                RowDimensions = new[]
+                {
+                    new Dimension(GridSizeMode.AutoSize),
+                    new Dimension(),
+                },
+                Content = new[]
+                {
+                    new Drawable[]
+                    {
+                        // Top metadata + 1-click Acquire banner
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Masking = true,
+                            CornerRadius = 10f,
+                            BorderThickness = 1f,
+                            BorderColour = accent.Opacity(0.35f),
+                            Margin = new MarginPadding { Bottom = 10f },
+                            Children = new Drawable[]
+                            {
+                                new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
+                                new FillFlowContainer
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Direction = FillDirection.Vertical,
+                                    Spacing = new Vector2(0, 8f),
+                                    Padding = new MarginPadding(14f),
+                                    Children = new Drawable[]
+                                    {
+                                        // Back + Right actions
+                                        new Container
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            Height = 28f,
+                                            Children = new Drawable[]
+                                            {
+                                                new ToriiCollectionButton("Back", ToriiCollectionsPalette.TextMuted, icon: FontAwesome.Solid.ArrowLeft, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    Action = onBack,
+                                                },
+                                                topActionFlow,
+                                            },
+                                        },
+                                        // Title + meta + Histogram side by side
+                                        new GridContainer
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            AutoSizeAxes = Axes.Y,
+                                            RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                                            ColumnDimensions = new[]
+                                            {
+                                                new Dimension(),
+                                                new Dimension(GridSizeMode.Absolute, 14f),
+                                                new Dimension(GridSizeMode.Absolute, 210f),
+                                            },
+                                            Content = new[]
+                                            {
+                                                new Drawable[]
+                                                {
+                                                    new FillFlowContainer
+                                                    {
+                                                        RelativeSizeAxes = Axes.X,
+                                                        AutoSizeAxes = Axes.Y,
+                                                        Direction = FillDirection.Vertical,
+                                                        Spacing = new Vector2(0, 4f),
+                                                        Children = new Drawable[]
+                                                        {
+                                                            new OsuSpriteText
+                                                            {
+                                                                Text = collection.Name,
+                                                                Font = OsuFont.Default.With(size: 20f, weight: FontWeight.Bold),
+                                                                Colour = ToriiCollectionsPalette.TextPrimary,
+                                                            },
+                                                            new OsuSpriteText
+                                                            {
+                                                                Text = string.IsNullOrEmpty(bpmSummary)
+                                                                    ? $"by {collection.AuthorUsername}   {ToriiCollectionsPalette.FormatRulesetDisplayName(collection.Ruleset)}   {srSummary}"
+                                                                    : $"by {collection.AuthorUsername}   {ToriiCollectionsPalette.FormatRulesetDisplayName(collection.Ruleset)}   {srSummary}   {bpmSummary}",
+                                                                Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                                                                Colour = ToriiCollectionsPalette.TextMuted,
+                                                            },
+                                                            new OsuSpriteText
+                                                            {
+                                                                Text = string.IsNullOrWhiteSpace(collection.Description) ? "No description provided." : collection.Description,
+                                                                Font = OsuFont.Default.With(size: 12f),
+                                                                Colour = ToriiCollectionsPalette.TextSecondary,
+                                                            },
+                                                            tagsFlow,
+                                                        },
+                                                    },
+                                                    Empty(),
+                                                    new FillFlowContainer
+                                                    {
+                                                        RelativeSizeAxes = Axes.X,
+                                                        AutoSizeAxes = Axes.Y,
+                                                        Direction = FillDirection.Vertical,
+                                                        Spacing = new Vector2(0, 4f),
+                                                        Children = new Drawable[]
+                                                        {
+                                                            new OsuSpriteText
+                                                            {
+                                                                Text = "STAR DISTRIBUTION",
+                                                                Font = OsuFont.Default.With(size: 9.5f, weight: FontWeight.Bold),
+                                                                Colour = ToriiCollectionsPalette.TextMuted,
+                                                            },
+                                                            new StarRatingHistogram(collection.StarHistogram)
+                                                            {
+                                                                RelativeSizeAxes = Axes.X,
+                                                                Height = 36f,
+                                                            },
+                                                            ownedSummaryText = new OsuSpriteText
+                                                            {
+                                                                Font = OsuFont.Default.With(size: 11f, weight: FontWeight.SemiBold),
+                                                                Colour = ToriiCollectionsPalette.AccentSuccess,
+                                                            },
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                        // 1-Click Acquire Bar
+                                        new Container
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            Height = 34f,
+                                            Margin = new MarginPadding { Top = 2f },
+                                            Children = new Drawable[]
+                                            {
+                                                new FillFlowContainer
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    AutoSizeAxes = Axes.Both,
+                                                    Direction = FillDirection.Horizontal,
+                                                    Spacing = new Vector2(8f, 0),
+                                                    Children = new Drawable[]
+                                                    {
+                                                        acquireButton = new ToriiCollectionButton("Loading maps...", ToriiCollectionsPalette.AccentPrimary, primary: true, icon: FontAwesome.Solid.Download, height: 32f, fontSize: 12.5f, horizontalPadding: 15f)
+                                                        {
+                                                            Action = () =>
+                                                            {
+                                                                if (items.Count > 0)
+                                                                    downloadManager.AcquireCollection(collection.Name, items, noVideo, collection.Id > 0 ? collection.Id : null);
+                                                            },
+                                                        },
+                                                        new ToriiCollectionButton("Add Collection Only", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.FolderPlus, height: 32f, fontSize: 11.5f, horizontalPadding: 11f)
+                                                        {
+                                                            TooltipText = "Create/merge this collection in Song Select without downloading missing maps yet",
+                                                            Action = () =>
+                                                            {
+                                                                if (items.Count > 0)
+                                                                {
+                                                                    downloadManager.AddOrMergeLocalCollection(collection.Name, items.Select(i => i.Md5Hash));
+                                                                    notifications?.Post(new SimpleNotification
+                                                                    {
+                                                                        Text = $"Added '{collection.Name}' to your local collections!",
+                                                                    });
+                                                                }
+                                                            },
+                                                        },
+                                                        noVideoChip = new ToriiCollectionChip("No Video", ToriiCollectionsPalette.AccentSuccess, initialActive: noVideo, height: 28f, fontSize: 11f)
+                                                        {
+                                                            Anchor = Anchor.CentreLeft,
+                                                            Origin = Anchor.CentreLeft,
+                                                            Action = () =>
+                                                            {
+                                                                noVideo = !noVideo;
+                                                                noVideoChip.Active = noVideo;
+                                                            },
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    new Drawable[]
+                    {
+                        // Scrollable beatmap list
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Masking = true,
+                            CornerRadius = 10f,
+                            BorderThickness = 1f,
+                            BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                            Children = new Drawable[]
+                            {
+                                new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePanel },
+                                new OsuScrollContainer
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Padding = new MarginPadding(10f),
+                                    Child = beatmapsFlow = new FillFlowContainer
+                                    {
+                                        RelativeSizeAxes = Axes.X,
+                                        AutoSizeAxes = Axes.Y,
+                                        Direction = FillDirection.Vertical,
+                                        Spacing = new Vector2(0, 4f),
+                                    },
+                                },
+                                loadingText = new OsuSpriteText
+                                {
+                                    Anchor = Anchor.Centre,
+                                    Origin = Anchor.Centre,
+                                    Text = "Loading beatmaps...",
+                                    Font = OsuFont.Default.With(size: 13f, weight: FontWeight.SemiBold),
+                                    Colour = ToriiCollectionsPalette.TextMuted,
+                                    Alpha = items.Count > 0 ? 0f : 1f,
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            downloadManager.StateChanged += onDownloadStateChanged;
+
+            if (items.Count > 0)
+            {
+                rebuildBeatmapRows();
+            }
+            else if (collection.Id > 0)
+            {
+                var req = new GetToriiCollectionDetailRequest(collection.Id);
+                req.Success += detail => Schedule(() =>
+                {
+                    if (IsDisposed)
+                        return;
+
+                    items = detail.Items ?? new List<APIToriiCollectionItem>();
+                    loadingText.Alpha = 0f;
+                    rebuildBeatmapRows();
+                });
+                req.Failure += _ => Schedule(() =>
+                {
+                    if (!IsDisposed)
+                        loadingText.Text = "Failed to load collection beatmaps.";
+                });
+                api.Queue(req);
+            }
+            else
+            {
+                loadingText.Text = "No beatmaps in this collection.";
+            }
+        }
+
+        private void onDownloadStateChanged()
+        {
+            if (!IsLoaded || IsDisposed)
+                return;
+
+            ownedIndex = downloadManager.BuildOwnedIndex();
+            updateOwnershipSummary();
+
+            foreach (var row in beatmapsFlow.Children.OfType<BeatmapItemRow>())
+                row.RefreshState(ownedIndex, downloadManager);
+        }
+
+        private void rebuildBeatmapRows()
+        {
+            ownedIndex = downloadManager.BuildOwnedIndex();
+            beatmapsFlow.Clear();
+
+            int shown = 0;
+            foreach (var item in items)
+            {
+                // Cap initial rendered rows at 400 to keep scrolling silky-smooth even on giant 1500-map packs.
+                if (shown >= 400)
+                {
+                    beatmapsFlow.Add(new OsuSpriteText
+                    {
+                        Text = $"+ {items.Count - shown} more beatmaps included when acquiring this collection",
+                        Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                        Colour = ToriiCollectionsPalette.TextMuted,
+                        Margin = new MarginPadding { Vertical = 8f, Left = 6f },
+                    });
+                    break;
+                }
+
+                beatmapsFlow.Add(new BeatmapItemRow(item, ownedIndex, downloadManager, colours, setId =>
+                {
+                    if (setId > 0)
+                        beatmapSetOverlay?.FetchAndShowBeatmapSet(setId);
+                }));
+                shown++;
+            }
+
+            updateOwnershipSummary();
+        }
+
+        private void updateOwnershipSummary()
+        {
+            int ownedMaps = items.Count(i => ownedIndex.Owns(i));
+            var missingSets = new HashSet<int>();
+            int hashOnlyMissing = 0;
+
+            foreach (var item in items)
+            {
+                if (ownedIndex.Owns(item))
+                    continue;
+                if (item.BeatmapSetId > 0)
+                    missingSets.Add(item.BeatmapSetId);
+                else if (!string.IsNullOrEmpty(item.Md5Hash) || item.BeatmapId > 0)
+                    hashOnlyMissing++;
+            }
+
+            int missingCount = missingSets.Count + hashOnlyMissing;
+            ownedSummaryText.Text = $"{ownedMaps} / {items.Count} owned locally";
+            ownedSummaryText.Colour = missingCount == 0 ? ToriiCollectionsPalette.AccentSuccess : ToriiCollectionsPalette.AccentPrimary;
+
+            if (items.Count == 0)
+            {
+                acquireButton.Label = "No Beatmaps";
+                acquireButton.Enabled.Value = false;
+            }
+            else if (missingCount == 0)
+            {
+                acquireButton.Label = "Add to My Collections (All Owned)";
+                acquireButton.Accent = ToriiCollectionsPalette.AccentSuccess;
+                acquireButton.Enabled.Value = true;
+            }
+            else
+            {
+                acquireButton.Label = $"Add & Download Missing ({missingCount} set{(missingCount == 1 ? "" : "s")})";
+                acquireButton.Accent = ToriiCollectionsPalette.AccentPrimary;
+                acquireButton.Enabled.Value = true;
+            }
+        }
+
+        private void toggleLike()
+        {
+            if (!api.IsLoggedIn)
+            {
+                notifications?.Post(new SimpleNotification { Text = "Sign in to like collections." });
+                return;
+            }
+
+            var req = new ToggleToriiCollectionLikeRequest(collection.Id);
+            req.Success += res => Schedule(() =>
+            {
+                if (IsDisposed)
+                    return;
+
+                liked = res.Liked;
+                likesCount = res.LikesCount;
+                collection.LikedByMe = liked;
+                collection.LikesCount = likesCount;
+                likeButton.Label = likesCount.ToString();
+                likeButton.Primary = liked;
+                likeButton.Accent = liked ? ToriiCollectionsPalette.AccentPink : ToriiCollectionsPalette.TextMuted;
+            });
+            api.Queue(req);
+        }
+
+        private void deleteCollection()
+        {
+            if (collection.Id <= 0)
+                return;
+
+            var req = new DeleteToriiCollectionRequest(collection.Id);
+            req.Success += _ => Schedule(() =>
+            {
+                notifications?.Post(new SimpleNotification { Text = $"Deleted collection '{collection.Name}'." });
+                onDeleted?.Invoke(collection.Id);
+                onBack();
+            });
+            req.Failure += _ => Schedule(() =>
+            {
+                notifications?.Post(new SimpleErrorNotification { Text = "Could not delete collection." });
+            });
+            api.Queue(req);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (downloadManager != null)
+                downloadManager.StateChanged -= onDownloadStateChanged;
+            base.Dispose(isDisposing);
+        }
+
+        private partial class BeatmapItemRow : OsuClickableContainer
+        {
+            private readonly APIToriiCollectionItem item;
+            private Box statusBg = null!;
+            private OsuSpriteText statusText = null!;
+
+            public BeatmapItemRow(
+                APIToriiCollectionItem item,
+                LocalOwnedIndex ownedIndex,
+                ToriiCollectionDownloadManager downloadManager,
+                OsuColour colours,
+                Action<int> onClickSet)
+            {
+                this.item = item;
+
+                RelativeSizeAxes = Axes.X;
+                Height = 36f;
+                Masking = true;
+                CornerRadius = 6f;
+                Action = () => onClickSet(item.BeatmapSetId);
+
+                Color4 srColour = item.Stars > 0 ? colours.ForStarDifficulty(item.Stars) : ToriiCollectionsPalette.TextMuted;
+                string titleStr = !string.IsNullOrWhiteSpace(item.Title)
+                    ? $"{(string.IsNullOrWhiteSpace(item.Artist) ? "" : item.Artist + " - ")}{item.Title}"
+                    : (item.BeatmapSetId > 0 ? $"Beatmapset #{item.BeatmapSetId}" : $"Hash {item.Md5Hash.Substring(0, Math.Min(10, item.Md5Hash.Length))}");
+                string diffStr = !string.IsNullOrWhiteSpace(item.Version) ? $"[{item.Version}]" : string.Empty;
+
+                Children = new Drawable[]
+                {
+                    new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Colour = ToriiCollectionsPalette.SurfaceCard,
+                    },
+                    new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Padding = new MarginPadding { Horizontal = 10f },
+                        Children = new Drawable[]
+                        {
+                            new FillFlowContainer
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(8f, 0),
+                                Children = new Drawable[]
+                                {
+                                    new Container
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Width = 44f,
+                                        Height = 20f,
+                                        Masking = true,
+                                        CornerRadius = 4f,
+                                        Children = new Drawable[]
+                                        {
+                                            new Box { RelativeSizeAxes = Axes.Both, Colour = srColour.Opacity(0.22f) },
+                                            new OsuSpriteText
+                                            {
+                                                Anchor = Anchor.Centre,
+                                                Origin = Anchor.Centre,
+                                                Text = item.Stars > 0 ? $"{item.Stars:0.00}*" : "--",
+                                                Font = OsuFont.Default.With(size: 10.5f, weight: FontWeight.Bold),
+                                                Colour = srColour.Lighten(0.15f),
+                                            },
+                                        },
+                                    },
+                                    new TruncatingSpriteText
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Text = titleStr,
+                                        Font = OsuFont.Default.With(size: 12f, weight: FontWeight.SemiBold),
+                                        Colour = ToriiCollectionsPalette.TextPrimary,
+                                        MaxWidth = 340f,
+                                    },
+                                    new TruncatingSpriteText
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        Text = diffStr,
+                                        Font = OsuFont.Default.With(size: 11.5f, weight: FontWeight.Medium),
+                                        Colour = ToriiCollectionsPalette.TextMuted,
+                                        MaxWidth = 170f,
+                                    },
+                                },
+                            },
+                            new Container
+                            {
+                                Anchor = Anchor.CentreRight,
+                                Origin = Anchor.CentreRight,
+                                AutoSizeAxes = Axes.Both,
+                                Masking = true,
+                                CornerRadius = 4f,
+                                Children = new Drawable[]
+                                {
+                                    statusBg = new Box { RelativeSizeAxes = Axes.Both },
+                                    statusText = new OsuSpriteText
+                                    {
+                                        Font = OsuFont.Default.With(size: 10f, weight: FontWeight.Bold),
+                                        Margin = new MarginPadding { Horizontal = 7f, Vertical = 3f },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                };
+
+                RefreshState(ownedIndex, downloadManager);
+            }
+
+            public void RefreshState(LocalOwnedIndex owned, ToriiCollectionDownloadManager manager)
+            {
+                if (owned.Owns(item))
+                {
+                    statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.20f);
+                    statusText.Colour = ToriiCollectionsPalette.AccentSuccess;
+                    statusText.Text = "Owned";
+                    return;
+                }
+
+                var st = manager.GetSetState(item.BeatmapSetId);
+                switch (st)
+                {
+                    case CollectionSetDownloadState.Completed:
+                        statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.20f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentSuccess;
+                        statusText.Text = "Downloaded";
+                        break;
+
+                    case CollectionSetDownloadState.Downloading:
+                        int pct = (int)Math.Round(manager.GetSetProgress(item.BeatmapSetId) * 100f);
+                        statusBg.Colour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.25f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentPrimary.Lighten(0.15f);
+                        statusText.Text = $"{pct}%";
+                        break;
+
+                    case CollectionSetDownloadState.Importing:
+                        statusBg.Colour = ToriiCollectionsPalette.AccentViolet.Opacity(0.25f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentViolet.Lighten(0.15f);
+                        statusText.Text = "Importing";
+                        break;
+
+                    case CollectionSetDownloadState.Queued:
+                        statusBg.Colour = ToriiCollectionsPalette.AccentAmber.Opacity(0.20f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentAmber;
+                        statusText.Text = "Queued";
+                        break;
+
+                    case CollectionSetDownloadState.Failed:
+                        statusBg.Colour = ToriiCollectionsPalette.AccentDanger.Opacity(0.22f);
+                        statusText.Colour = ToriiCollectionsPalette.AccentDanger;
+                        statusText.Text = "Unavailable";
+                        break;
+
+                    default:
+                        statusBg.Colour = Color4.White.Opacity(0.08f);
+                        statusText.Colour = ToriiCollectionsPalette.TextMuted;
+                        statusText.Text = "Missing";
+                        break;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,883 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using osu.Framework.Allocation;
+using osu.Framework.Bindables;
+using osu.Framework.Extensions.Color4Extensions;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
+using osu.Framework.Graphics.Sprites;
+using osu.Framework.Threading;
+using osu.Game.Beatmaps;
+using osu.Game.Collections;
+using osu.Game.Graphics;
+using osu.Game.Graphics.Backdrops;
+using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Sprites;
+using osu.Game.Graphics.UserInterface;
+using osu.Game.Online.API;
+using osu.Game.Online.API.Requests;
+using osu.Game.Overlays.Notifications;
+using osuTK;
+using osuTK.Graphics;
+
+namespace osu.Game.Overlays.Collections
+{
+    /// <summary>
+    /// Full-featured native Torii Collections overlay:
+    /// - Explore community collections hosted on api.toriinova.com (search, ruleset, tags, sort, SR histograms).
+    /// - 1-click Acquire (creates local Realm collection + polite deduplicated background download queue).
+    /// - My Collections manager with inline Quick Create, 1-click Publish to Torii, Download Missing, and Import/Export .osdb & collection.db.
+    /// </summary>
+    public partial class ToriiCollectionsOverlay : OsuFocusedOverlayContainer
+    {
+        private enum ActiveTab
+        {
+            Explore,
+            MyCollections,
+        }
+
+        private static readonly string[] quick_filter_tags =
+        {
+            "streams", "aim", "jumps", "tech", "speed", "reading", "farm", "warmup", "tournament", "dt",
+        };
+
+        protected override string PopInSampleName => @"UI/overlay-big-pop-in";
+        protected override string PopOutSampleName => @"UI/overlay-big-pop-out";
+
+        [Resolved]
+        private IAPIProvider api { get; set; } = null!;
+
+        [Resolved]
+        private ToriiCollectionDownloadManager downloadManager { get; set; } = null!;
+
+        [Resolved]
+        private IBindable<WorkingBeatmap> beatmap { get; set; } = null!;
+
+        [Resolved(CanBeNull = true)]
+        private INotificationOverlay? notifications { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private MusicController? musicController { get; set; }
+
+        private ActiveTab activeTab = ActiveTab.Explore;
+        private string selectedRuleset = "all";
+        private string selectedSort = "popular";
+        private string? selectedTag;
+        private string searchQuery = string.Empty;
+        private int currentPage = 1;
+        private int totalResults;
+
+        private ToriiCollectionChip exploreTabChip = null!;
+        private ToriiCollectionChip myCollectionsTabChip = null!;
+        private Container bodyHost = null!;
+        private Container modalHost = null!;
+
+        // Explore controls
+        private OsuTextBox? searchBox;
+        private ScheduledDelegate? searchDebounce;
+        private FillFlowContainer? cardsGrid;
+        private OsuSpriteText? exploreEmptyText;
+        private ToriiCollectionButton? loadMoreButton;
+        private GetToriiCollectionsRequest? activeListRequest;
+
+        // My Collections controls
+        private OsuTextBox? quickCreateNameBox;
+        private ToriiCollectionChip? includeCurrentMapChip;
+        private bool includeCurrentMap = true;
+        private FillFlowContainer? localCollectionsFlow;
+
+        public ToriiCollectionsOverlay()
+        {
+            Anchor = Anchor.Centre;
+            Origin = Anchor.Centre;
+            RelativeSizeAxes = Axes.Both;
+            Size = new Vector2(0.84f, 0.86f);
+            Masking = true;
+            CornerRadius = 14f;
+            BorderThickness = 1f;
+            BorderColour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.32f);
+        }
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            Children = new Drawable[]
+            {
+                new GlassBackdrop
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    TintColour = ToriiCollectionsPalette.SurfaceBackdrop,
+                },
+                new Box
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Colour = ToriiCollectionsPalette.SurfaceBackdrop.Opacity(0.92f),
+                },
+                new Container
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Padding = new MarginPadding { Horizontal = 20f, Vertical = 16f },
+                    Child = new GridContainer
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        RowDimensions = new[]
+                        {
+                            new Dimension(GridSizeMode.Absolute, 44f),
+                            new Dimension(),
+                            new Dimension(GridSizeMode.AutoSize),
+                        },
+                        Content = new[]
+                        {
+                            // Top header bar
+                            new Drawable[]
+                            {
+                                new Container
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Padding = new MarginPadding { Bottom = 8f },
+                                    Children = new Drawable[]
+                                    {
+                                        new FillFlowContainer
+                                        {
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                            AutoSizeAxes = Axes.Both,
+                                            Direction = FillDirection.Horizontal,
+                                            Spacing = new Vector2(10f, 0),
+                                            Children = new Drawable[]
+                                            {
+                                                new SpriteIcon
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    Size = new Vector2(18f),
+                                                    Icon = FontAwesome.Solid.LayerGroup,
+                                                    Colour = ToriiCollectionsPalette.AccentPrimary,
+                                                },
+                                                new OsuSpriteText
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    Text = "Torii Collections",
+                                                    Font = OsuFont.Default.With(size: 20f, weight: FontWeight.Bold),
+                                                    Colour = ToriiCollectionsPalette.TextPrimary,
+                                                },
+                                                exploreTabChip = new ToriiCollectionChip("Explore", ToriiCollectionsPalette.AccentPrimary, initialActive: true, height: 27f, fontSize: 12f)
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    Action = () => switchTab(ActiveTab.Explore),
+                                                },
+                                                myCollectionsTabChip = new ToriiCollectionChip("My Collections", ToriiCollectionsPalette.AccentViolet, initialActive: false, height: 27f, fontSize: 12f)
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    Action = () => switchTab(ActiveTab.MyCollections),
+                                                },
+                                            },
+                                        },
+                                        new FillFlowContainer
+                                        {
+                                            Anchor = Anchor.CentreRight,
+                                            Origin = Anchor.CentreRight,
+                                            AutoSizeAxes = Axes.Both,
+                                            Direction = FillDirection.Horizontal,
+                                            Spacing = new Vector2(8f, 0),
+                                            Children = new Drawable[]
+                                            {
+                                                new ToriiCollectionButton("Import .osdb / .db", ToriiCollectionsPalette.AccentSuccess, icon: FontAwesome.Solid.FileImport, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                                {
+                                                    TooltipText = "Import a portable .osdb or collection.db file (you can also drag & drop it onto Torii!)",
+                                                    Action = openFilePickerModal,
+                                                },
+                                                new ToriiCollectionButton("Close", ToriiCollectionsPalette.TextMuted, icon: FontAwesome.Solid.Times, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                                                {
+                                                    Action = Hide,
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                            // Main dynamic view host (Explore, My Collections, Detail, or Publish)
+                            new Drawable[]
+                            {
+                                bodyHost = new Container
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                },
+                            },
+                            // Persistent live download queue bar
+                            new Drawable[]
+                            {
+                                new Container
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Padding = new MarginPadding { Top = 8f },
+                                    Child = new ToriiCollectionDownloadBar(),
+                                },
+                            },
+                        },
+                    },
+                },
+                modalHost = new Container
+                {
+                    RelativeSizeAxes = Axes.Both,
+                },
+            };
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            renderExploreView();
+        }
+
+        protected override void PopIn()
+        {
+            this.FadeIn(220, Easing.OutQuint);
+            this.ScaleTo(0.95f).ScaleTo(1f, 360, Easing.OutElasticHalf);
+
+            if (activeTab == ActiveTab.Explore && cardsGrid != null && cardsGrid.Count == 0)
+                fetchExplorePage(reset: true);
+            else if (activeTab == ActiveTab.MyCollections)
+                refreshLocalCollectionsList();
+        }
+
+        protected override void PopOut()
+        {
+            base.PopOut();
+            this.FadeOut(180, Easing.OutQuint);
+            this.ScaleTo(0.96f, 180, Easing.OutQuint);
+        }
+
+        /// <summary>
+        /// Opens the overlay directly to a freshly drag-and-dropped or file-picked .osdb / collection.db import.
+        /// </summary>
+        public void ShowImportedCollections(List<APIToriiCollection> imported) => Schedule(() =>
+        {
+            if (imported.Count == 0)
+                return;
+
+            Show();
+
+            if (imported.Count == 1)
+                openDetailView(imported[0]);
+            else
+                switchTab(ActiveTab.MyCollections);
+        });
+
+        private void switchTab(ActiveTab tab)
+        {
+            activeTab = tab;
+            exploreTabChip.Active = tab == ActiveTab.Explore;
+            myCollectionsTabChip.Active = tab == ActiveTab.MyCollections;
+
+            if (tab == ActiveTab.Explore)
+                renderExploreView();
+            else
+                renderMyCollectionsView();
+        }
+
+        private void renderExploreView()
+        {
+            var rulesetChips = new Dictionary<string, ToriiCollectionChip>();
+            var sortChips = new Dictionary<string, ToriiCollectionChip>();
+            var tagChips = new Dictionary<string, ToriiCollectionChip>();
+
+            var rulesetFlow = new FillFlowContainer
+            {
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(5f, 0),
+            };
+
+            foreach (var (key, label) in new[]
+            {
+                ("all", "All"),
+                ("osu", "torii"),
+                ("taiko", "torii drums"),
+                ("fruits", "torii fruits"),
+                ("mania", "torii keys"),
+            })
+            {
+                var chip = new ToriiCollectionChip(label, ToriiCollectionsPalette.GetRulesetAccent(key == "all" ? "osu" : key), initialActive: selectedRuleset == key, height: 24f, fontSize: 11f)
+                {
+                    Action = () =>
+                    {
+                        selectedRuleset = key;
+                        foreach (var kv in rulesetChips)
+                            kv.Value.Active = kv.Key == key;
+                        fetchExplorePage(reset: true);
+                    },
+                };
+                rulesetChips[key] = chip;
+                rulesetFlow.Add(chip);
+            }
+
+            var sortFlow = new FillFlowContainer
+            {
+                Anchor = Anchor.CentreRight,
+                Origin = Anchor.CentreRight,
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(5f, 0),
+            };
+
+            foreach (var (key, label) in new[]
+            {
+                ("popular", "Popular"),
+                ("newest", "Newest"),
+                ("downloads", "Most Downloaded"),
+                ("likes", "Most Liked"),
+            })
+            {
+                var chip = new ToriiCollectionChip(label, ToriiCollectionsPalette.AccentViolet, initialActive: selectedSort == key, height: 24f, fontSize: 11f)
+                {
+                    Action = () =>
+                    {
+                        selectedSort = key;
+                        foreach (var kv in sortChips)
+                            kv.Value.Active = kv.Key == key;
+                        fetchExplorePage(reset: true);
+                    },
+                };
+                sortChips[key] = chip;
+                sortFlow.Add(chip);
+            }
+
+            var tagsFlow = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(5f, 4f),
+            };
+
+            foreach (string tag in quick_filter_tags)
+            {
+                var chip = new ToriiCollectionChip($"#{tag}", ToriiCollectionsPalette.AccentPrimary, initialActive: selectedTag == tag, height: 22f, fontSize: 10.5f)
+                {
+                    Action = () =>
+                    {
+                        selectedTag = selectedTag == tag ? null : tag;
+                        foreach (var kv in tagChips)
+                            kv.Value.Active = kv.Key == selectedTag;
+                        fetchExplorePage(reset: true);
+                    },
+                };
+                tagChips[tag] = chip;
+                tagsFlow.Add(chip);
+            }
+
+            bodyHost.Child = new GridContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                RowDimensions = new[]
+                {
+                    new Dimension(GridSizeMode.AutoSize),
+                    new Dimension(),
+                },
+                Content = new[]
+                {
+                    new Drawable[]
+                    {
+                        new FillFlowContainer
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new Vector2(0, 7f),
+                            Padding = new MarginPadding { Bottom = 10f },
+                            Children = new Drawable[]
+                            {
+                                searchBox = new OsuTextBox
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 34f,
+                                    Text = searchQuery,
+                                    PlaceholderText = "Search collections by title, author, or tag...",
+                                },
+                                new Container
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 26f,
+                                    Children = new Drawable[]
+                                    {
+                                        rulesetFlow,
+                                        sortFlow,
+                                    },
+                                },
+                                tagsFlow,
+                            },
+                        },
+                    },
+                    new Drawable[]
+                    {
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Children = new Drawable[]
+                            {
+                                new OsuScrollContainer
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Child = new FillFlowContainer
+                                    {
+                                        RelativeSizeAxes = Axes.X,
+                                        AutoSizeAxes = Axes.Y,
+                                        Direction = FillDirection.Vertical,
+                                        Spacing = new Vector2(0, 12f),
+                                        Padding = new MarginPadding { Right = 8f, Bottom = 12f },
+                                        Children = new Drawable[]
+                                        {
+                                            cardsGrid = new FillFlowContainer
+                                            {
+                                                RelativeSizeAxes = Axes.X,
+                                                AutoSizeAxes = Axes.Y,
+                                                Direction = FillDirection.Full,
+                                                Spacing = new Vector2(10f, 10f),
+                                            },
+                                            loadMoreButton = new ToriiCollectionButton("Load More", ToriiCollectionsPalette.AccentPrimary, height: 30f, fontSize: 12f, horizontalPadding: 18f)
+                                            {
+                                                Anchor = Anchor.TopCentre,
+                                                Origin = Anchor.TopCentre,
+                                                Alpha = 0f,
+                                                Action = () => fetchExplorePage(reset: false),
+                                            },
+                                        },
+                                    },
+                                },
+                                exploreEmptyText = new OsuSpriteText
+                                {
+                                    Anchor = Anchor.Centre,
+                                    Origin = Anchor.Centre,
+                                    Text = "Loading community collections...",
+                                    Font = OsuFont.Default.With(size: 14f, weight: FontWeight.SemiBold),
+                                    Colour = ToriiCollectionsPalette.TextMuted,
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+
+            searchBox.Current.BindValueChanged(e =>
+            {
+                searchQuery = e.NewValue;
+                searchDebounce?.Cancel();
+                searchDebounce = Scheduler.AddDelayed(() => fetchExplorePage(reset: true), 280);
+            });
+
+            fetchExplorePage(reset: true);
+        }
+
+        private void fetchExplorePage(bool reset)
+        {
+            if (cardsGrid == null || exploreEmptyText == null || loadMoreButton == null)
+                return;
+
+            activeListRequest?.Cancel();
+
+            if (reset)
+            {
+                currentPage = 1;
+                cardsGrid.Clear();
+                exploreEmptyText.Text = "Loading community collections...";
+                exploreEmptyText.Alpha = 1f;
+                loadMoreButton.Alpha = 0f;
+            }
+            else
+            {
+                currentPage++;
+                loadMoreButton.Label = "Loading...";
+            }
+
+            var req = activeListRequest = new GetToriiCollectionsRequest
+            {
+                Query = searchQuery,
+                Ruleset = selectedRuleset,
+                Tag = selectedTag,
+                Sort = selectedSort,
+                Page = currentPage,
+                Limit = 24,
+            };
+
+            req.Success += res => Schedule(() =>
+            {
+                if (IsDisposed || req != activeListRequest || cardsGrid == null || exploreEmptyText == null || loadMoreButton == null)
+                    return;
+
+                totalResults = res.Total;
+
+                foreach (var coll in res.Collections)
+                {
+                    cardsGrid.Add(new Container
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        Width = 0.492f,
+                        AutoSizeAxes = Axes.Y,
+                        Child = new ToriiCollectionCard(coll, openDetailView),
+                    });
+                }
+
+                if (cardsGrid.Count == 0)
+                {
+                    exploreEmptyText.Text = "No collections yet matching your filter. Switch to 'My Collections' to publish the first one!";
+                    exploreEmptyText.Alpha = 1f;
+                }
+                else
+                {
+                    exploreEmptyText.Alpha = 0f;
+                }
+
+                bool hasMore = cardsGrid.Count < totalResults;
+                loadMoreButton.Label = "Load More";
+                loadMoreButton.Alpha = hasMore ? 1f : 0f;
+            });
+
+            req.Failure += _ => Schedule(() =>
+            {
+                if (IsDisposed || req != activeListRequest || exploreEmptyText == null || loadMoreButton == null)
+                    return;
+
+                exploreEmptyText.Text = "Could not load online collections right now. You can still use 'My Collections' & Import .osdb!";
+                exploreEmptyText.Alpha = cardsGrid != null && cardsGrid.Count == 0 ? 1f : 0f;
+                loadMoreButton.Alpha = 0f;
+            });
+
+            api.Queue(req);
+        }
+
+        private void renderMyCollectionsView()
+        {
+            bodyHost.Child = new GridContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                RowDimensions = new[]
+                {
+                    new Dimension(GridSizeMode.AutoSize),
+                    new Dimension(),
+                },
+                Content = new[]
+                {
+                    new Drawable[]
+                    {
+                        // Super easy Quick Create + Drag-and-Drop banner
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Masking = true,
+                            CornerRadius = 10f,
+                            BorderThickness = 1f,
+                            BorderColour = ToriiCollectionsPalette.AccentViolet.Opacity(0.40f),
+                            Margin = new MarginPadding { Bottom = 10f },
+                            Children = new Drawable[]
+                            {
+                                new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
+                                new FillFlowContainer
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Direction = FillDirection.Vertical,
+                                    Spacing = new Vector2(0, 8f),
+                                    Padding = new MarginPadding(12f),
+                                    Children = new Drawable[]
+                                    {
+                                        new OsuSpriteText
+                                        {
+                                            Text = "Create a new local collection in 1 click, or drag & drop any .osdb / collection.db onto Torii",
+                                            Font = OsuFont.Default.With(size: 12f, weight: FontWeight.SemiBold),
+                                            Colour = ToriiCollectionsPalette.TextSecondary,
+                                        },
+                                        new GridContainer
+                                        {
+                                            RelativeSizeAxes = Axes.X,
+                                            Height = 34f,
+                                            RowDimensions = new[] { new Dimension() },
+                                            ColumnDimensions = new[]
+                                            {
+                                                new Dimension(),
+                                                new Dimension(GridSizeMode.Absolute, 8f),
+                                                new Dimension(GridSizeMode.AutoSize),
+                                                new Dimension(GridSizeMode.Absolute, 8f),
+                                                new Dimension(GridSizeMode.AutoSize),
+                                            },
+                                            Content = new[]
+                                            {
+                                                new Drawable[]
+                                                {
+                                                    quickCreateNameBox = new OsuTextBox
+                                                    {
+                                                        RelativeSizeAxes = Axes.Both,
+                                                        PlaceholderText = "New collection name (press Enter)...",
+                                                        LengthLimit = 120,
+                                                    },
+                                                    Empty(),
+                                                    includeCurrentMapChip = new ToriiCollectionChip("Include current map", ToriiCollectionsPalette.AccentPrimary, initialActive: includeCurrentMap, height: 30f, fontSize: 11f)
+                                                    {
+                                                        Anchor = Anchor.CentreLeft,
+                                                        Origin = Anchor.CentreLeft,
+                                                        Action = () =>
+                                                        {
+                                                            includeCurrentMap = !includeCurrentMap;
+                                                            includeCurrentMapChip.Active = includeCurrentMap;
+                                                        },
+                                                    },
+                                                    Empty(),
+                                                    new ToriiCollectionButton("Create", ToriiCollectionsPalette.AccentViolet, primary: true, icon: FontAwesome.Solid.Plus, height: 32f, fontSize: 12f, horizontalPadding: 14f)
+                                                    {
+                                                        Anchor = Anchor.CentreLeft,
+                                                        Origin = Anchor.CentreLeft,
+                                                        Action = handleQuickCreate,
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    new Drawable[]
+                    {
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Masking = true,
+                            CornerRadius = 10f,
+                            BorderThickness = 1f,
+                            BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                            Children = new Drawable[]
+                            {
+                                new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePanel },
+                                new OsuScrollContainer
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                    Padding = new MarginPadding(10f),
+                                    Child = localCollectionsFlow = new FillFlowContainer
+                                    {
+                                        RelativeSizeAxes = Axes.X,
+                                        AutoSizeAxes = Axes.Y,
+                                        Direction = FillDirection.Vertical,
+                                        Spacing = new Vector2(0, 6f),
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+
+            quickCreateNameBox.OnCommit += (_, _) => handleQuickCreate();
+            refreshLocalCollectionsList();
+        }
+
+        private void handleQuickCreate()
+        {
+            if (quickCreateNameBox == null)
+                return;
+
+            string name = quickCreateNameBox.Text.Trim();
+            if (string.IsNullOrEmpty(name))
+                return;
+
+            string? currentMd5 = includeCurrentMap && !beatmap.IsDefault
+                ? beatmap.Value.BeatmapInfo.MD5Hash
+                : null;
+
+            downloadManager.CreateQuickLocalCollection(name, currentMd5);
+            quickCreateNameBox.Text = string.Empty;
+            notifications?.Post(new SimpleNotification
+            {
+                Text = string.IsNullOrEmpty(currentMd5)
+                    ? $"Created collection '{name}'!"
+                    : $"Created collection '{name}' with the current beatmap!",
+            });
+
+            refreshLocalCollectionsList();
+        }
+
+        private void refreshLocalCollectionsList()
+        {
+            if (localCollectionsFlow == null)
+                return;
+
+            localCollectionsFlow.Clear();
+            var summaries = downloadManager.GetLocalCollectionSummaries();
+
+            if (summaries.Count == 0)
+            {
+                localCollectionsFlow.Add(new OsuSpriteText
+                {
+                    Text = "You have no local collections yet. Create one above, import a .osdb / collection.db, or acquire one from Explore!",
+                    Font = OsuFont.Default.With(size: 13f, weight: FontWeight.Medium),
+                    Colour = ToriiCollectionsPalette.TextMuted,
+                    Margin = new MarginPadding(12f),
+                });
+                return;
+            }
+
+            foreach (var s in summaries)
+                localCollectionsFlow.Add(createLocalCollectionRow(s));
+        }
+
+        private Drawable createLocalCollectionRow(LocalCollectionSummary summary)
+        {
+            var actions = new FillFlowContainer
+            {
+                Anchor = Anchor.CentreRight,
+                Origin = Anchor.CentreRight,
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Horizontal,
+                Spacing = new Vector2(6f, 0),
+            };
+
+            if (summary.MissingCount > 0)
+            {
+                actions.Add(new ToriiCollectionButton($"Download Missing ({summary.MissingCount})", ToriiCollectionsPalette.AccentPrimary, primary: true, icon: FontAwesome.Solid.Download, height: 26f, fontSize: 11f, horizontalPadding: 9f)
+                {
+                    Action = () =>
+                    {
+                        var items = downloadManager.BuildItemsFromLocalCollection(summary.Id, out string collName);
+                        if (items.Count > 0)
+                            downloadManager.AcquireCollection(collName, items, noVideo: true);
+                    },
+                });
+            }
+
+            if (summary.TotalHashes > 0)
+            {
+                actions.Add(new ToriiCollectionButton("Publish", ToriiCollectionsPalette.AccentViolet, primary: summary.MissingCount == 0, icon: FontAwesome.Solid.CloudUploadAlt, height: 26f, fontSize: 11f, horizontalPadding: 10f)
+                {
+                    TooltipText = "Upload and share this collection on Torii Collections",
+                    Action = () => openPublishFromLocal(summary.Id),
+                });
+
+                actions.Add(new ToriiCollectionButton("Export .osdb", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.FileExport, height: 26f, fontSize: 11f, horizontalPadding: 9f)
+                {
+                    TooltipText = "Export to a portable .osdb file in exports/",
+                    Action = () =>
+                    {
+                        var items = downloadManager.BuildItemsFromLocalCollection(summary.Id, out string collName);
+                        downloadManager.ExportCollectionToOsdb(collName, items);
+                    },
+                });
+            }
+
+            return new Container
+            {
+                RelativeSizeAxes = Axes.X,
+                Height = 48f,
+                Masking = true,
+                CornerRadius = 8f,
+                BorderThickness = 1f,
+                BorderColour = ToriiCollectionsPalette.BorderSubtle,
+                Children = new Drawable[]
+                {
+                    new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
+                    new Container
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Padding = new MarginPadding { Horizontal = 12f },
+                        Children = new Drawable[]
+                        {
+                            new FillFlowContainer
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new Vector2(0, 2f),
+                                Children = new Drawable[]
+                                {
+                                    new TruncatingSpriteText
+                                    {
+                                        Text = summary.Name,
+                                        Font = OsuFont.Default.With(size: 13.5f, weight: FontWeight.Bold),
+                                        Colour = ToriiCollectionsPalette.TextPrimary,
+                                        MaxWidth = 360f,
+                                    },
+                                    new OsuSpriteText
+                                    {
+                                        Text = summary.MissingCount > 0
+                                            ? $"{summary.TotalHashes} maps  ({summary.OwnedCount} owned, {summary.MissingCount} missing)"
+                                            : $"{summary.TotalHashes} maps  (all installed)",
+                                        Font = OsuFont.Default.With(size: 11f, weight: FontWeight.Medium),
+                                        Colour = summary.MissingCount > 0 ? ToriiCollectionsPalette.AccentAmber : ToriiCollectionsPalette.AccentSuccess,
+                                    },
+                                },
+                            },
+                            actions,
+                        },
+                    },
+                },
+            };
+        }
+
+        private void openDetailView(APIToriiCollection collection)
+        {
+            bodyHost.Child = new ToriiCollectionDetailView(
+                collection,
+                onBack: () => switchTab(activeTab),
+                onPublishImported: imported =>
+                {
+                    openPublishView(imported.Name, string.Empty, imported.Items ?? new List<APIToriiCollectionItem>());
+                },
+                onDeleted: _ =>
+                {
+                    if (activeTab == ActiveTab.Explore)
+                        fetchExplorePage(reset: true);
+                });
+        }
+
+        private void openPublishFromLocal(Guid collectionId)
+        {
+            var items = downloadManager.BuildItemsFromLocalCollection(collectionId, out string name);
+            if (items.Count == 0)
+            {
+                notifications?.Post(new SimpleNotification { Text = "Add at least one beatmap to this collection before publishing." });
+                return;
+            }
+
+            openPublishView(name, string.Empty, items);
+        }
+
+        private void openPublishView(string name, string description, List<APIToriiCollectionItem> items)
+        {
+            bodyHost.Child = new ToriiCollectionPublishView(
+                name,
+                description,
+                items,
+                onPublished: created =>
+                {
+                    activeTab = ActiveTab.Explore;
+                    exploreTabChip.Active = true;
+                    myCollectionsTabChip.Active = false;
+                    openDetailView(created);
+                },
+                onCancel: () => switchTab(activeTab));
+        }
+
+        private void openFilePickerModal()
+        {
+            modalHost.Child = new ToriiCollectionFilePickerModal(
+                onFileSelected: filePath =>
+                {
+                    var importer = new ToriiCollectionFileImporter(
+                        () => downloadManager,
+                        ShowImportedCollections,
+                        n => notifications?.Post(n));
+                    importer.Import(filePath);
+                },
+                onClose: () => modalHost.Clear());
+        }
+    }
+}
