@@ -205,8 +205,8 @@ $osNote = if ($isNet10) {
 } else {
     'macOS requires 14 or newer. x64 requires x86-64-v2. These runtime requirements are unchanged from the .NET 11 migration.'
 }
-$notes = @("# $title v$version",'', 'Redesigned First-Run Setup Wizard, Torii Recommended defaults, live Custom UI Hue updates, VR support, and full Torii de-branding.', '', $runtimeNote, '', $osNote, '', "Source commit: $(git rev-parse HEAD)")
-$notes += @('', 'Updates: redesigned First-Run Setup Wizard with categorized Torii Recommended defaults (100% dim, 15% blur, Score V3, Classic mod hotkeys, 0 ms hold delay, 0% stereo separation, snaking out only, hit animations/lighting off, and key debounce anti-chatter), real-time Custom UI Hue updates across Settings, sidebar, overlays, and wizard screens, complete de-branding and removal of external ppy.sh lookups/auto-detection, Torii Quest VR support (torii-vr.apk), 100% original Torii UI/mod/Ranked Play icons and audio, Torii-exclusive Amplify (AM) mod, Player Profiles, and Torii Classic UI.', '', 'Linux AppImages are available for x64 and ARM64 alongside the portable archives.')
+$notes = @("# $title v$version",'', 'Native Torii Collections hub, bulk beatmap downloader, custom drag-and-drop banners, and redesigned dark-glass Torii Briefing.', '', $runtimeNote, '', $osNote, '', "Source commit: $(git rev-parse HEAD)")
+$notes += @('', 'Updates: native Torii Collections overlay (Explore, My Collections, My Uploads, Publish, and Edit) with background bulk downloading, .osdb and collection.db import/export, failed beatmap report export, local cover/banner/metadata caching, beatmapset dual-SR grouping, custom banner upload with Windows drag-and-drop support, and the redesigned dark-glass Torii Briefing panel.', '', 'Linux AppImages are available for x64 and ARM64 alongside the portable archives.')
 $notes | Out-File (Join-Path $outputRoot RELEASE-NOTES.md) -Encoding utf8
 $checksums = Get-ChildItem -LiteralPath $outputRoot -File | Sort-Object Name | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
