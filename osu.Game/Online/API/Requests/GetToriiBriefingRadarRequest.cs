@@ -67,6 +67,9 @@ namespace osu.Game.Online.API.Requests
         [JsonProperty("beatmap_id")]
         public long? BeatmapId { get; set; }
 
+        [JsonProperty("beatmap_title")]
+        public string BeatmapTitle { get; set; } = string.Empty;
+
         [JsonProperty("score_id")]
         public long? ScoreId { get; set; }
 

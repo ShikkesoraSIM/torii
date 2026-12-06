@@ -742,7 +742,10 @@ namespace osu.Game.Overlays.Collections
                                                 {
                                                     quickCreateNameBox = new ToriiGlassTextBox
                                                     {
-                                                        RelativeSizeAxes = Axes.Both,
+                                                        Anchor = Anchor.CentreLeft,
+                                                        Origin = Anchor.CentreLeft,
+                                                        RelativeSizeAxes = Axes.X,
+                                                        Height = 36f,
                                                         PlaceholderText = "New collection name (press Enter)...",
                                                         LengthLimit = 120,
                                                     },
@@ -882,6 +885,12 @@ namespace osu.Game.Overlays.Collections
 
             if (summary.TotalHashes > 0)
             {
+                actions.Add(new ToriiCollectionButton("View", ToriiCollectionsPalette.TextSecondary, icon: FontAwesome.Solid.ListUl, height: 26f, fontSize: 11f, horizontalPadding: 9f)
+                {
+                    TooltipText = "Inspect maps, star distribution, and missing sets in this collection",
+                    Action = () => openLocalDetail(summary.Id),
+                });
+
                 actions.Add(new ToriiCollectionButton("Publish", ToriiCollectionsPalette.AccentViolet, primary: summary.MissingCount == 0, icon: FontAwesome.Solid.CloudUploadAlt, height: 26f, fontSize: 11f, horizontalPadding: 10f)
                 {
                     TooltipText = "Upload and share this collection on Torii Collections",
@@ -963,6 +972,22 @@ namespace osu.Game.Overlays.Collections
                     if (activeTab == ActiveTab.Explore)
                         fetchExplorePage(reset: true);
                 });
+        }
+
+        private void openLocalDetail(Guid collectionId)
+        {
+            var items = downloadManager.BuildItemsFromLocalCollection(collectionId, out string name);
+            var coll = new APIToriiCollection
+            {
+                Id = 0,
+                Name = name,
+                Description = "Local Torii collection",
+                AuthorUsername = api.IsLoggedIn ? api.LocalUser.Value.Username : "Local",
+                Ruleset = "osu",
+                Items = items,
+            };
+            ToriiCollectionDownloadManager.RecomputeCollectionStats(coll, items);
+            openDetailView(coll);
         }
 
         private void openPublishFromLocal(Guid collectionId)

@@ -236,6 +236,134 @@ namespace osu.Game.Collections
         }
 
         /// <summary>
+        /// Enriches hash-only or incomplete collection items in-place using metadata from locally installed Realm beatmaps.
+        /// Returns the number of items that gained new metadata (title, set ID, or stars).
+        /// </summary>
+        public int EnrichItemsFromLocalRealm(IList<APIToriiCollectionItem> items)
+        {
+            if (items.Count == 0)
+                return 0;
+
+            bool anyNeedsEnrichment = items.Any(i =>
+                !string.IsNullOrWhiteSpace(i.Md5Hash)
+                && (string.IsNullOrWhiteSpace(i.Title) || i.BeatmapSetId <= 0 || i.Stars <= 0));
+
+            if (!anyNeedsEnrichment)
+                return 0;
+
+            int enrichedCount = 0;
+
+            realm.Run(r =>
+            {
+                var byMd5 = new Dictionary<string, BeatmapInfo>(StringComparer.OrdinalIgnoreCase);
+                foreach (var set in r.All<BeatmapSetInfo>().Where(s => !s.DeletePending))
+                {
+                    foreach (var bm in set.Beatmaps)
+                    {
+                        if (!string.IsNullOrEmpty(bm.MD5Hash) && !byMd5.ContainsKey(bm.MD5Hash))
+                            byMd5[bm.MD5Hash] = bm;
+                    }
+                }
+
+                foreach (var item in items)
+                {
+                    if (string.IsNullOrWhiteSpace(item.Md5Hash))
+                        continue;
+
+                    if (!byMd5.TryGetValue(item.Md5Hash, out var bm))
+                        continue;
+
+                    bool changed = false;
+
+                    if (item.BeatmapId <= 0 && bm.OnlineID > 0)
+                    {
+                        item.BeatmapId = bm.OnlineID;
+                        changed = true;
+                    }
+
+                    int setId = bm.BeatmapSet?.OnlineID ?? 0;
+                    if (item.BeatmapSetId <= 0 && setId > 0)
+                    {
+                        item.BeatmapSetId = setId;
+                        changed = true;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(item.Artist) && !string.IsNullOrWhiteSpace(bm.Metadata.Artist))
+                    {
+                        item.Artist = bm.Metadata.Artist;
+                        changed = true;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(item.Title) && !string.IsNullOrWhiteSpace(bm.Metadata.Title))
+                    {
+                        item.Title = bm.Metadata.Title;
+                        changed = true;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(item.Version) && !string.IsNullOrWhiteSpace(bm.DifficultyName))
+                    {
+                        item.Version = bm.DifficultyName;
+                        changed = true;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(item.Creator) && !string.IsNullOrWhiteSpace(bm.Metadata.Author.Username))
+                    {
+                        item.Creator = bm.Metadata.Author.Username;
+                        changed = true;
+                    }
+
+                    if (item.Stars <= 0 && double.IsFinite(bm.StarRating) && bm.StarRating > 0)
+                    {
+                        item.Stars = Math.Round(bm.StarRating, 2);
+                        changed = true;
+                    }
+
+                    if (item.Bpm <= 0 && double.IsFinite(bm.BPM) && bm.BPM > 0)
+                    {
+                        item.Bpm = Math.Round(bm.BPM, 1);
+                        changed = true;
+                    }
+
+                    if (item.LengthSeconds <= 0 && bm.Length > 0)
+                        item.LengthSeconds = (int)Math.Max(0, bm.Length / 1000.0);
+
+                    if (item.RulesetId == 0 && bm.Ruleset.OnlineID is >= 0 and <= 3)
+                        item.RulesetId = bm.Ruleset.OnlineID;
+
+                    if (changed)
+                        enrichedCount++;
+                }
+            });
+
+            return enrichedCount;
+        }
+
+        /// <summary>
+        /// Recomputes star range, BPM range, 10-bucket SR histogram, and set counts on a collection DTO from its items.
+        /// </summary>
+        public static void RecomputeCollectionStats(APIToriiCollection collection, IReadOnlyList<APIToriiCollectionItem> items)
+        {
+            var setIds = items.Where(i => i.BeatmapSetId > 0).Select(i => i.BeatmapSetId).Distinct().ToList();
+            var stars = items.Where(i => i.Stars > 0).Select(i => i.Stars).ToList();
+            var bpms = items.Where(i => i.Bpm >= 20 && i.Bpm <= 1000).Select(i => i.Bpm).ToList();
+
+            var histogram = new int[10];
+            foreach (double sr in stars)
+                histogram[Math.Clamp((int)sr, 0, 9)]++;
+
+            collection.BeatmapCount = items.Count;
+            collection.BeatmapSetCount = setIds.Count > 0 ? setIds.Count : items.Count;
+            collection.MinStars = stars.Count > 0 ? Math.Round(stars.Min(), 2) : 0;
+            collection.MaxStars = stars.Count > 0 ? Math.Round(stars.Max(), 2) : 0;
+            collection.AvgStars = stars.Count > 0 ? Math.Round(stars.Average(), 2) : 0;
+            collection.MinBpm = bpms.Count > 0 ? Math.Round(bpms.Min(), 1) : 0;
+            collection.MaxBpm = bpms.Count > 0 ? Math.Round(bpms.Max(), 1) : 0;
+            collection.AvgBpm = bpms.Count > 0 ? Math.Round(bpms.Average(), 1) : 0;
+            collection.StarHistogram = histogram;
+            collection.CoverSetIds = setIds.Take(4).ToArray();
+        }
+
+        /// <summary>
         /// Builds a rich list of <see cref="APIToriiCollectionItem"/>s from a local Realm collection for publishing or downloading missing maps.
         /// </summary>
         public List<APIToriiCollectionItem> BuildItemsFromLocalCollection(Guid collectionId, out string collectionName)
@@ -577,8 +705,12 @@ namespace osu.Game.Collections
                 if (lookedUp != null && lookedUp.OnlineBeatmapSetID > 0)
                 {
                     item.BeatmapSetId = lookedUp.OnlineBeatmapSetID;
-                    if (string.IsNullOrEmpty(item.DisplayTitle) && lookedUp.BeatmapSet != null)
-                        item.DisplayTitle = $"{lookedUp.BeatmapSet.Artist} - {lookedUp.BeatmapSet.Title}";
+                    if (lookedUp.BeatmapSet != null && !string.IsNullOrWhiteSpace(lookedUp.BeatmapSet.Title))
+                    {
+                        item.DisplayTitle = string.IsNullOrWhiteSpace(lookedUp.BeatmapSet.Artist)
+                            ? lookedUp.BeatmapSet.Title
+                            : $"{lookedUp.BeatmapSet.Artist} - {lookedUp.BeatmapSet.Title}";
+                    }
                 }
             }
 

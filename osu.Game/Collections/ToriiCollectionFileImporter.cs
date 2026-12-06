@@ -75,29 +75,19 @@ namespace osu.Game.Collections
                         }).ToList();
 
                         manager?.AddOrMergeLocalCollection(extColl.Name, apiItems.Select(i => i.Md5Hash));
+                        manager?.EnrichItemsFromLocalRealm(apiItems);
 
-                        var setIds = apiItems.Where(i => i.BeatmapSetId > 0).Select(i => i.BeatmapSetId).Distinct().ToList();
-                        var stars = apiItems.Where(i => i.Stars > 0).Select(i => i.Stars).ToList();
-                        var histogram = new int[10];
-                        foreach (double sr in stars)
-                            histogram[Math.Clamp((int)sr, 0, 9)]++;
-
-                        imported.Add(new APIToriiCollection
+                        var collDto = new APIToriiCollection
                         {
                             Id = 0,
                             Name = extColl.Name,
                             Description = $"Imported from {fileName}",
                             AuthorUsername = "Local Import",
                             Ruleset = "osu",
-                            BeatmapCount = apiItems.Count,
-                            BeatmapSetCount = setIds.Count > 0 ? setIds.Count : apiItems.Count,
-                            MinStars = stars.Count > 0 ? Math.Round(stars.Min(), 2) : 0,
-                            MaxStars = stars.Count > 0 ? Math.Round(stars.Max(), 2) : 0,
-                            AvgStars = stars.Count > 0 ? Math.Round(stars.Average(), 2) : 0,
-                            StarHistogram = histogram,
-                            CoverSetIds = setIds.Take(4).ToArray(),
                             Items = apiItems,
-                        });
+                        };
+                        ToriiCollectionDownloadManager.RecomputeCollectionStats(collDto, apiItems);
+                        imported.Add(collDto);
                     }
                 }
                 catch (Exception ex)

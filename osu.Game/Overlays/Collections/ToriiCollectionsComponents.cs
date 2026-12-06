@@ -86,11 +86,15 @@ namespace osu.Game.Overlays.Collections
 
     /// <summary>
     /// Dark glass styled input box matching the PointsEarnedCard frosted aesthetic.
+    /// Explicitly pins single-line pixel height so RelativeSizeAxes.Both can never stretch it vertically.
     /// </summary>
     internal partial class ToriiGlassTextBox : OsuTextBox
     {
         public ToriiGlassTextBox()
         {
+            RelativeSizeAxes = Axes.X;
+            Height = 36f;
+            Masking = true;
             CornerRadius = ToriiCollectionsPalette.CornerControl;
         }
 
