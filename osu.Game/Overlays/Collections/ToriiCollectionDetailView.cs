@@ -112,6 +112,7 @@ namespace osu.Game.Overlays.Collections
             if (items.Count > 0)
             {
                 downloadManager.EnrichItemsFromLocalRealm(items);
+                downloadManager.EnrichItemsFromCache(items);
                 ToriiCollectionDownloadManager.RecomputeCollectionStats(collection, items);
             }
 
@@ -544,6 +545,7 @@ namespace osu.Game.Overlays.Collections
 
                     items = detail.Items ?? new List<APIToriiCollectionItem>();
                     downloadManager.EnrichItemsFromLocalRealm(items);
+                    downloadManager.EnrichItemsFromCache(items);
                     ToriiCollectionDownloadManager.RecomputeCollectionStats(collection, items);
                     loadingText.Alpha = 0f;
                     refreshHistogramAndMeta();
@@ -630,6 +632,8 @@ namespace osu.Game.Overlays.Collections
                 {
                     if (IsDisposed || res.Items == null || res.Items.Count == 0)
                         return;
+
+                    downloadManager.StoreResolvedMetadata(res.Items);
 
                     var byHash = new Dictionary<string, APIToriiCollectionItem>(StringComparer.OrdinalIgnoreCase);
                     foreach (var hit in res.Items)
@@ -748,8 +752,6 @@ namespace osu.Game.Overlays.Collections
             ownedIndex = downloadManager.BuildOwnedIndex();
             beatmapsFlow.Clear();
 
-            string apiRoot = (api.Endpoints.APIUrl ?? "https://api.toriinova.com").TrimEnd('/');
-
             IEnumerable<APIToriiCollectionItem> visible = rowFilter switch
             {
                 BeatmapRowFilter.MissingOnly => items.Where(i => !ownedIndex.Owns(i)),
@@ -790,7 +792,7 @@ namespace osu.Game.Overlays.Collections
                     break;
                 }
 
-                beatmapsFlow.Add(new BeatmapItemRow(item, ownedIndex, downloadManager, colours, apiRoot, setId =>
+                beatmapsFlow.Add(new BeatmapItemRow(item, ownedIndex, downloadManager, colours, setId =>
                 {
                     if (setId > 0)
                         beatmapSetOverlay?.FetchAndShowBeatmapSet(setId);
@@ -914,7 +916,6 @@ namespace osu.Game.Overlays.Collections
                 LocalOwnedIndex ownedIndex,
                 ToriiCollectionDownloadManager downloadManager,
                 OsuColour colours,
-                string apiRoot,
                 Action<int> onClickSet)
             {
                 this.item = item;
@@ -949,72 +950,11 @@ namespace osu.Game.Overlays.Collections
                 else if (item.BeatmapSetId > 0)
                     TooltipText = "Click to view beatmapset";
 
-                Drawable thumbnail;
-                if (item.BeatmapSetId > 0)
+                Drawable thumbnail = new ToriiBeatmapCoverThumbnail(item.BeatmapSetId, new Vector2(56f, 34f), cornerRadius: 6f)
                 {
-                    var coverModel = new APIBeatmapSet
-                    {
-                        OnlineID = item.BeatmapSetId,
-                        Covers = new BeatmapSetOnlineCovers
-                        {
-                            List = $"{apiRoot}/api/v2/beatmapsets/{item.BeatmapSetId}/covers/list.jpg",
-                            Cover = $"{apiRoot}/api/v2/beatmapsets/{item.BeatmapSetId}/covers/cover.jpg",
-                        },
-                    };
-
-                    thumbnail = new Container
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Size = new Vector2(56f, 34f),
-                        Masking = true,
-                        CornerRadius = 6f,
-                        BorderThickness = 1f,
-                        BorderColour = Color4.White.Opacity(0.10f),
-                        Children = new Drawable[]
-                        {
-                            new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(0.06f) },
-                            new SpriteIcon
-                            {
-                                Anchor = Anchor.Centre,
-                                Origin = Anchor.Centre,
-                                Size = new Vector2(13f),
-                                Icon = FontAwesome.Solid.Music,
-                                Colour = Color4.White.Opacity(0.24f),
-                            },
-                            new UpdateableOnlineBeatmapSetCover(BeatmapSetCoverType.List, timeBeforeLoad: 60, timeBeforeUnload: 2000)
-                            {
-                                RelativeSizeAxes = Axes.Both,
-                                OnlineInfo = coverModel,
-                            },
-                        },
-                    };
-                }
-                else
-                {
-                    thumbnail = new Container
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Size = new Vector2(56f, 34f),
-                        Masking = true,
-                        CornerRadius = 6f,
-                        BorderThickness = 1f,
-                        BorderColour = Color4.White.Opacity(0.08f),
-                        Children = new Drawable[]
-                        {
-                            new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(0.045f) },
-                            new SpriteIcon
-                            {
-                                Anchor = Anchor.Centre,
-                                Origin = Anchor.Centre,
-                                Size = new Vector2(13f),
-                                Icon = FontAwesome.Solid.Music,
-                                Colour = Color4.White.Opacity(0.28f),
-                            },
-                        },
-                    };
-                }
+                    Anchor = Anchor.CentreLeft,
+                    Origin = Anchor.CentreLeft,
+                };
 
                 Children = new Drawable[]
                 {

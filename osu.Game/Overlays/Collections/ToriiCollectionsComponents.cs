@@ -399,6 +399,99 @@ namespace osu.Game.Overlays.Collections
     }
 
     /// <summary>
+    /// Lazy-loaded, disk-cached beatmapset cover thumbnail with dark frosted fallback icon.
+    /// Off-screen instances unload automatically via DelayedLoadUnloadWrapper so 400+ row lists stay lightweight.
+    /// </summary>
+    internal partial class ToriiBeatmapCoverThumbnail : Container
+    {
+        public ToriiBeatmapCoverThumbnail(int beatmapSetId, Vector2 size, float cornerRadius = 6f)
+        {
+            Size = size;
+            Masking = true;
+            CornerRadius = cornerRadius;
+            BorderThickness = 1f;
+            BorderColour = Color4.White.Opacity(beatmapSetId > 0 ? 0.11f : 0.08f);
+
+            var children = new System.Collections.Generic.List<Drawable>
+            {
+                new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(beatmapSetId > 0 ? 0.055f : 0.042f) },
+                new SpriteIcon
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Size = new Vector2(Math.Clamp(size.Y * 0.40f, 9f, 14f)),
+                    Icon = FontAwesome.Solid.Music,
+                    Colour = Color4.White.Opacity(0.26f),
+                },
+            };
+
+            if (beatmapSetId > 0)
+            {
+                children.Add(new DelayedLoadUnloadWrapper(() => new CachedCoverSprite(beatmapSetId), timeBeforeLoad: 45, timeBeforeUnload: 2500)
+                {
+                    RelativeSizeAxes = Axes.Both,
+                });
+            }
+
+            Children = children.ToArray();
+        }
+
+        [LongRunningLoad]
+        private partial class CachedCoverSprite : Sprite
+        {
+            private readonly int beatmapSetId;
+
+            public CachedCoverSprite(int beatmapSetId)
+            {
+                this.beatmapSetId = beatmapSetId;
+                RelativeSizeAxes = Axes.Both;
+                Anchor = Anchor.Centre;
+                Origin = Anchor.Centre;
+                FillMode = FillMode.Fill;
+                Alpha = 0f;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load(ToriiCollectionDownloadManager downloadManager)
+            {
+                Texture = downloadManager.GetCachedCoverTexture(beatmapSetId);
+            }
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+                if (Texture != null)
+                    this.FadeIn(160, Easing.OutQuint);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Compact horizontal mini cover strip (1-3 beatmapset thumbnails) for Explore cards and My Collections rows.
+    /// </summary>
+    internal partial class ToriiCollectionCoverStrip : FillFlowContainer
+    {
+        public ToriiCollectionCoverStrip(int[]? coverSetIds, Vector2 thumbSize, int maxCovers = 3, float cornerRadius = 5f)
+        {
+            AutoSizeAxes = Axes.Both;
+            Direction = FillDirection.Horizontal;
+            Spacing = new Vector2(4f, 0);
+
+            if (coverSetIds == null || coverSetIds.Length == 0)
+                return;
+
+            foreach (int setId in coverSetIds.Where(id => id > 0).Distinct().Take(maxCovers))
+            {
+                Add(new ToriiBeatmapCoverThumbnail(setId, thumbSize, cornerRadius)
+                {
+                    Anchor = Anchor.CentreLeft,
+                    Origin = Anchor.CentreLeft,
+                });
+            }
+        }
+    }
+
+    /// <summary>
     /// 10-bucket Star Rating distribution histogram coloured by difficulty spectrum.
     /// </summary>
     internal partial class StarRatingHistogram : CompositeDrawable
@@ -483,7 +576,7 @@ namespace osu.Game.Overlays.Collections
         {
             Collection = collection;
             RelativeSizeAxes = Axes.X;
-            Height = 152f;
+            Height = 166f;
             Masking = true;
             CornerRadius = ToriiCollectionsPalette.CornerCard;
             CornerExponent = BriefingTheme.SquircleExponent;
@@ -627,13 +720,13 @@ namespace osu.Game.Overlays.Collections
                                 tagsFlow,
                             },
                         },
-                        // Bottom metrics row with hairline separator (PointsEarnedCard style)
+                        // Bottom metrics row with hairline separator + mini cover preview strip
                         new Container
                         {
                             Anchor = Anchor.BottomLeft,
                             Origin = Anchor.BottomLeft,
                             RelativeSizeAxes = Axes.X,
-                            Height = 24f,
+                            Height = 28f,
                             Children = new Drawable[]
                             {
                                 new Box
@@ -642,13 +735,29 @@ namespace osu.Game.Overlays.Collections
                                     Height = 1f,
                                     Colour = ToriiCollectionsPalette.DividerLine,
                                 },
-                                new OsuSpriteText
+                                new FillFlowContainer
                                 {
                                     Anchor = Anchor.BottomLeft,
                                     Origin = Anchor.BottomLeft,
-                                    Text = $"{Collection.BeatmapCount} maps  ({Math.Max(1, Collection.BeatmapSetCount)} sets)",
-                                    Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.SemiBold),
-                                    Colour = ToriiCollectionsPalette.TextSecondary,
+                                    AutoSizeAxes = Axes.Both,
+                                    Direction = FillDirection.Horizontal,
+                                    Spacing = new Vector2(8f, 0),
+                                    Children = new Drawable[]
+                                    {
+                                        new ToriiCollectionCoverStrip(Collection.CoverSetIds, new Vector2(30f, 18f), maxCovers: 3, cornerRadius: 4f)
+                                        {
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                        },
+                                        new OsuSpriteText
+                                        {
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                            Text = $"{Collection.BeatmapCount} maps  ({Math.Max(1, Collection.BeatmapSetCount)} sets)",
+                                            Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.SemiBold),
+                                            Colour = ToriiCollectionsPalette.TextSecondary,
+                                        },
+                                    },
                                 },
                                 new FillFlowContainer
                                 {

@@ -911,7 +911,7 @@ namespace osu.Game.Overlays.Collections
             return new Container
             {
                 RelativeSizeAxes = Axes.X,
-                Height = 52f,
+                Height = 56f,
                 Masking = true,
                 CornerRadius = ToriiCollectionsPalette.CornerControl,
                 BorderThickness = 1f,
@@ -922,7 +922,7 @@ namespace osu.Game.Overlays.Collections
                     new Container
                     {
                         RelativeSizeAxes = Axes.Both,
-                        Padding = new MarginPadding { Horizontal = 14f },
+                        Padding = new MarginPadding { Horizontal = 12f },
                         Children = new Drawable[]
                         {
                             new FillFlowContainer
@@ -930,24 +930,46 @@ namespace osu.Game.Overlays.Collections
                                 Anchor = Anchor.CentreLeft,
                                 Origin = Anchor.CentreLeft,
                                 AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Vertical,
-                                Spacing = new Vector2(0, 2f),
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new Vector2(10f, 0),
                                 Children = new Drawable[]
                                 {
-                                    new TruncatingSpriteText
+                                    summary.SampleCoverSetIds.Length > 0
+                                        ? (Drawable)new ToriiCollectionCoverStrip(summary.SampleCoverSetIds, new Vector2(40f, 26f), maxCovers: 3, cornerRadius: 5f)
+                                        {
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                        }
+                                        : new ToriiBeatmapCoverThumbnail(0, new Vector2(40f, 26f), cornerRadius: 5f)
+                                        {
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                        },
+                                    new FillFlowContainer
                                     {
-                                        Text = summary.Name,
-                                        Font = OsuFont.Torus.With(size: 14f, weight: FontWeight.Bold),
-                                        Colour = ToriiCollectionsPalette.TextPrimary,
-                                        MaxWidth = 360f,
-                                    },
-                                    new OsuSpriteText
-                                    {
-                                        Text = summary.MissingCount > 0
-                                            ? $"{summary.TotalHashes} maps  ({summary.OwnedCount} owned, {summary.MissingCount} missing)"
-                                            : $"{summary.TotalHashes} maps  (all installed)",
-                                        Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
-                                        Colour = summary.MissingCount > 0 ? ToriiCollectionsPalette.AccentAmber : ToriiCollectionsPalette.AccentSuccess,
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
+                                        AutoSizeAxes = Axes.Both,
+                                        Direction = FillDirection.Vertical,
+                                        Spacing = new Vector2(0, 2f),
+                                        Children = new Drawable[]
+                                        {
+                                            new TruncatingSpriteText
+                                            {
+                                                Text = summary.Name,
+                                                Font = OsuFont.Torus.With(size: 14f, weight: FontWeight.Bold),
+                                                Colour = ToriiCollectionsPalette.TextPrimary,
+                                                MaxWidth = 300f,
+                                            },
+                                            new OsuSpriteText
+                                            {
+                                                Text = summary.MissingCount > 0
+                                                    ? $"{summary.TotalHashes} maps  ({summary.OwnedCount} owned, {summary.MissingCount} missing)"
+                                                    : $"{summary.TotalHashes} maps  (all installed)",
+                                                Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
+                                                Colour = summary.MissingCount > 0 ? ToriiCollectionsPalette.AccentAmber : ToriiCollectionsPalette.AccentSuccess,
+                                            },
+                                        },
                                     },
                                 },
                             },
