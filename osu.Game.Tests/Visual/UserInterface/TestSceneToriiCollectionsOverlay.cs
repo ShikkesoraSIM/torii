@@ -42,8 +42,19 @@ namespace osu.Game.Tests.Visual.UserInterface
                     Md5Hash = "0123456789abcdef0123456789abcdef",
                     Artist = "Camellia",
                     Title = "Test Song",
-                    Version = "Insane",
-                    Stars = 5.5,
+                    Version = "Normal",
+                    Stars = 3.20,
+                    Bpm = 180,
+                },
+                new APIToriiCollectionItem
+                {
+                    BeatmapId = 1003,
+                    BeatmapSetId = 500,
+                    Md5Hash = "1123456789abcdef0123456789abcdef",
+                    Artist = "Camellia",
+                    Title = "Test Song",
+                    Version = "Extreme",
+                    Stars = 6.05,
                     Bpm = 180,
                 },
                 new APIToriiCollectionItem
@@ -99,6 +110,8 @@ namespace osu.Game.Tests.Visual.UserInterface
 
             AddUntilStep("detail view mounted cleanly", () =>
                 overlay.ChildrenOfType<ToriiCollectionDetailView>().Any(v => v.IsLoaded));
+            AddAssert("multi-diff set collapsed into 2 grouped rows with dual-SR pill", () =>
+                overlay.ChildrenOfType<ToriiStarRatingRangePill>().Count() == 2);
 
             AddStep("open publish view", () => overlay.OpenPublishViewForTest("Test Tech Pack", sampleItems));
             AddUntilStep("publish view mounted cleanly", () =>

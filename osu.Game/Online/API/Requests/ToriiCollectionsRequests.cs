@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net.Http;
 using Newtonsoft.Json;
 using osu.Framework.IO.Network;
@@ -99,6 +100,9 @@ namespace osu.Game.Online.API.Requests
         [JsonProperty("cover_set_ids")]
         public int[] CoverSetIds { get; set; } = Array.Empty<int>();
 
+        [JsonProperty("banner_url")]
+        public string BannerUrl { get; set; } = string.Empty;
+
         [JsonProperty("downloads")]
         public int Downloads { get; set; }
 
@@ -181,6 +185,12 @@ namespace osu.Game.Online.API.Requests
         public int Requested { get; set; }
     }
 
+    public class APIToriiUploadBannerResponse
+    {
+        [JsonProperty("banner_url")]
+        public string BannerUrl { get; set; } = string.Empty;
+    }
+
     public class GetToriiCollectionsRequest : APIRequest<APIToriiCollectionListResponse>
     {
         public string? Query { get; init; }
@@ -231,6 +241,7 @@ namespace osu.Game.Online.API.Requests
         private readonly string? ruleset;
         private readonly IReadOnlyList<string> tags;
         private readonly IReadOnlyList<APIToriiCollectionItem> items;
+        private readonly string? bannerUrl;
 
         public override bool AllowConcurrentExecution => false;
 
@@ -239,13 +250,15 @@ namespace osu.Game.Online.API.Requests
             string description,
             IReadOnlyList<string> tags,
             IReadOnlyList<APIToriiCollectionItem> items,
-            string? ruleset = null)
+            string? ruleset = null,
+            string? bannerUrl = null)
         {
             this.name = name;
             this.description = description;
             this.tags = tags;
             this.items = items;
             this.ruleset = ruleset;
+            this.bannerUrl = bannerUrl;
         }
 
         protected override WebRequest CreateWebRequest()
@@ -259,6 +272,7 @@ namespace osu.Game.Online.API.Requests
                 description,
                 ruleset,
                 tags,
+                banner_url = bannerUrl,
                 items,
             }));
             return req;
@@ -274,6 +288,7 @@ namespace osu.Game.Online.API.Requests
         private readonly string? description;
         private readonly IReadOnlyList<string>? tags;
         private readonly IReadOnlyList<APIToriiCollectionItem>? items;
+        private readonly string? bannerUrl;
 
         public override bool AllowConcurrentExecution => false;
 
@@ -282,13 +297,15 @@ namespace osu.Game.Online.API.Requests
             string? name = null,
             string? description = null,
             IReadOnlyList<string>? tags = null,
-            IReadOnlyList<APIToriiCollectionItem>? items = null)
+            IReadOnlyList<APIToriiCollectionItem>? items = null,
+            string? bannerUrl = null)
         {
             this.collectionId = collectionId;
             this.name = name;
             this.description = description;
             this.tags = tags;
             this.items = items;
+            this.bannerUrl = bannerUrl;
         }
 
         protected override WebRequest CreateWebRequest()
@@ -301,12 +318,35 @@ namespace osu.Game.Online.API.Requests
                 name,
                 description,
                 tags,
+                banner_url = bannerUrl,
                 items,
             }));
             return req;
         }
 
         protected override string Target => $@"torii/collections/{collectionId}";
+    }
+
+    public class UploadToriiCollectionBannerRequest : APIRequest<APIToriiUploadBannerResponse>
+    {
+        private readonly string filePath;
+
+        public override bool AllowConcurrentExecution => false;
+
+        public UploadToriiCollectionBannerRequest(string filePath)
+        {
+            this.filePath = filePath;
+        }
+
+        protected override WebRequest CreateWebRequest()
+        {
+            var req = base.CreateWebRequest();
+            req.Method = HttpMethod.Post;
+            req.AddFile("file", File.ReadAllBytes(filePath));
+            return req;
+        }
+
+        protected override string Target => @"torii/collections/banner";
     }
 
     public class DeleteToriiCollectionRequest : APIRequest<APIToriiCollectionDeleteResponse>

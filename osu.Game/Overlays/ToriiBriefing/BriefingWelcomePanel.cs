@@ -68,9 +68,8 @@ namespace osu.Game.Overlays.ToriiBriefing
             Origin = Anchor.Centre;
             Size = new Vector2(740, 340);
             Masking = true;
-            CornerRadius = 18f;
-            CornerExponent = BriefingTheme.SquircleExponent;
-            MaskingSmoothness = 1.4f;
+            CornerRadius = 16f;
+            MaskingSmoothness = 1.5f;
             BorderThickness = 1f;
             BorderColour = border_glass;
             EdgeEffect = new EdgeEffectParameters
@@ -352,8 +351,8 @@ namespace osu.Game.Overlays.ToriiBriefing
         {
             RelativeSizeAxes = Axes.Both,
             Masking = true,
-            CornerRadius = 12f,
-            CornerExponent = BriefingTheme.SquircleExponent,
+            CornerRadius = 11f,
+            MaskingSmoothness = 1.5f,
             BorderThickness = 1f,
             BorderColour = border_subtle,
             Children = new Drawable[]
@@ -497,8 +496,8 @@ namespace osu.Game.Overlays.ToriiBriefing
                 RelativeSizeAxes = Axes.X,
                 Height = 68f,
                 Masking = true,
-                CornerRadius = 11f,
-                CornerExponent = BriefingTheme.SquircleExponent,
+                CornerRadius = 10f,
+                MaskingSmoothness = 1.5f,
                 BorderThickness = 1f,
                 BorderColour = border_subtle,
                 Children = children.ToArray(),

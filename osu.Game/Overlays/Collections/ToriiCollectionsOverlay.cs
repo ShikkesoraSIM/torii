@@ -120,8 +120,7 @@ namespace osu.Game.Overlays.Collections
                     Size = new Vector2(0.84f, 0.86f),
                     Masking = true,
                     CornerRadius = ToriiCollectionsPalette.CornerPanel,
-                    CornerExponent = BriefingTheme.SquircleExponent,
-                    MaskingSmoothness = 1.4f,
+                    MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                     BorderThickness = 1f,
                     BorderColour = ToriiCollectionsPalette.BorderGlass,
                     EdgeEffect = new EdgeEffectParameters
@@ -569,21 +568,24 @@ namespace osu.Game.Overlays.Collections
                 Action = () =>
                 {
                     tagsTrayOpen = !tagsTrayOpen;
-                    tagsTrayWrapper.Alpha = tagsTrayOpen ? 1f : 0f;
-                    tagsTrayWrapper.BypassAutoSizeAxes = tagsTrayOpen ? Axes.None : Axes.Y;
+                    tagsTrayWrapper.ClearTransforms();
+                    tagsTrayWrapper.ResizeHeightTo(tagsTrayOpen ? 44f : 0f, 220, Easing.OutExpo);
+                    tagsTrayWrapper.FadeTo(tagsTrayOpen ? 1f : 0f, tagsTrayOpen ? 180 : 130, Easing.OutQuint);
+                    tagsFlow.ClearTransforms();
+                    tagsFlow.MoveToY(tagsTrayOpen ? 0f : -6f, 220, Easing.OutExpo);
                 },
             };
 
             tagsTrayWrapper = new Container
             {
                 RelativeSizeAxes = Axes.X,
-                AutoSizeAxes = Axes.Y,
+                Height = tagsTrayOpen ? 44f : 0f,
                 Masking = true,
-                CornerRadius = 10f,
+                CornerRadius = ToriiCollectionsPalette.CornerCard,
+                MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                 BorderThickness = 1f,
                 BorderColour = ToriiCollectionsPalette.BorderSubtle,
                 Alpha = tagsTrayOpen ? 1f : 0f,
-                BypassAutoSizeAxes = tagsTrayOpen ? Axes.None : Axes.Y,
                 Children = new Drawable[]
                 {
                     new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfacePanel },
@@ -815,7 +817,7 @@ namespace osu.Game.Overlays.Collections
                             AutoSizeAxes = Axes.Y,
                             Masking = true,
                             CornerRadius = ToriiCollectionsPalette.CornerCard,
-                            CornerExponent = BriefingTheme.SquircleExponent,
+                            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                             BorderThickness = 1f,
                             BorderColour = ToriiCollectionsPalette.AccentViolet.Opacity(0.32f),
                             Margin = new MarginPadding { Bottom = 12f },
@@ -896,7 +898,7 @@ namespace osu.Game.Overlays.Collections
                             RelativeSizeAxes = Axes.Both,
                             Masking = true,
                             CornerRadius = ToriiCollectionsPalette.CornerCard,
-                            CornerExponent = BriefingTheme.SquircleExponent,
+                            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                             BorderThickness = 1f,
                             BorderColour = ToriiCollectionsPalette.BorderSubtle,
                             Children = new Drawable[]
@@ -1094,10 +1096,13 @@ namespace osu.Game.Overlays.Collections
             };
         }
 
-        private void setBodyView(Drawable view) => Schedule(() =>
+        private void setBodyView(Drawable view, bool animateForward = true) => Schedule(() =>
         {
-            if (!IsDisposed)
-                bodyHost.Child = view;
+            if (IsDisposed)
+                return;
+
+            bodyHost.Child = view;
+            ToriiCollectionsMotion.AnimateViewEnter(view, animateForward);
         });
 
         private void closeFilePickerModal() => Schedule(() =>
@@ -1106,11 +1111,29 @@ namespace osu.Game.Overlays.Collections
                 modalHost.Clear();
         });
 
+        private void openBannerImagePickerModal(Action<string> onImageSelected) => Schedule(() =>
+        {
+            if (IsDisposed)
+                return;
+
+            modalHost.Child = new ToriiCollectionFilePickerModal(
+                onFileSelected: filePath => Schedule(() =>
+                {
+                    if (!IsDisposed)
+                        onImageSelected(filePath);
+                }),
+                onClose: closeFilePickerModal,
+                title: "Choose a custom banner image (PNG, JPG, WebP - max 4 MB)",
+                validExtensions: new[] { ".png", ".jpg", ".jpeg", ".webp" },
+                headerIcon: FontAwesome.Solid.Image);
+        });
+
         private void openDetailView(APIToriiCollection collection)
         {
             setBodyView(new ToriiCollectionDetailView(
                 collection,
                 onBack: () => switchTab(activeTab),
+                onPickBannerImage: openBannerImagePickerModal,
                 onPublishImported: imported =>
                 {
                     openPublishView(imported.Name, string.Empty, imported.Items ?? new List<APIToriiCollectionItem>());
@@ -1119,7 +1142,7 @@ namespace osu.Game.Overlays.Collections
                 {
                     if (!IsDisposed && activeTab == ActiveTab.Explore)
                         fetchExplorePage(reset: true);
-                })));
+                })), animateForward: true);
         }
 
         private void openLocalDetail(Guid collectionId)
@@ -1156,6 +1179,7 @@ namespace osu.Game.Overlays.Collections
                 name,
                 description,
                 items,
+                onPickBannerImage: openBannerImagePickerModal,
                 onPublished: created => Schedule(() =>
                 {
                     if (IsDisposed)
@@ -1166,7 +1190,7 @@ namespace osu.Game.Overlays.Collections
                     myCollectionsTabChip.Active = false;
                     openDetailView(created);
                 }),
-                onCancel: () => switchTab(activeTab)));
+                onCancel: () => switchTab(activeTab)), animateForward: true);
         }
 
         private void openFilePickerModal() => Schedule(() =>

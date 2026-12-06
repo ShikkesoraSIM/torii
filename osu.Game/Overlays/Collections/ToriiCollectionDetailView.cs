@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
@@ -23,16 +24,16 @@ using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Overlays.Notifications;
-using osu.Game.Overlays.ToriiBriefing;
 using osuTK;
 using osuTK.Graphics;
 
 namespace osu.Game.Overlays.Collections
 {
     /// <summary>
-    /// Full dark-glass collection detail view with live metadata resolution (local Realm + batch server lookup),
-    /// mini beatmap cover thumbnails, reactive SR histogram (hidden when unrated), ownership progress bar,
-    /// 1-click Acquire (Add + Download Missing), No Video toggle, Like, Export .osdb, Publish, and Delete.
+    /// Full dark-glass collection detail view with full-bleed banner header (editable by author),
+    /// live metadata resolution (local Realm + batch server lookup), beatmapset-grouped rows with
+    /// dual-SR yin-yang range pills, reactive SR histogram, ownership progress bar, 1-click Acquire,
+    /// No Video toggle, Like, Export .osdb, Publish, and Delete.
     /// </summary>
     internal partial class ToriiCollectionDetailView : CompositeDrawable
     {
@@ -47,15 +48,13 @@ namespace osu.Game.Overlays.Collections
         private readonly Action onBack;
         private readonly Action<APIToriiCollection>? onPublishImported;
         private readonly Action<long>? onDeleted;
+        private readonly Action<Action<string>>? onPickBannerImage;
 
         [Resolved]
         private ToriiCollectionDownloadManager downloadManager { get; set; } = null!;
 
         [Resolved]
         private IAPIProvider api { get; set; } = null!;
-
-        [Resolved]
-        private OsuColour colours { get; set; } = null!;
 
         [Resolved(CanBeNull = true)]
         private BeatmapSetOverlay? beatmapSetOverlay { get; set; }
@@ -67,10 +66,12 @@ namespace osu.Game.Overlays.Collections
         private bool liked;
         private int likesCount;
         private bool metadataResolveStarted;
+        private int currentBannerSetId;
         private BeatmapRowFilter rowFilter = BeatmapRowFilter.All;
         private List<APIToriiCollectionItem> items = new List<APIToriiCollectionItem>();
         private LocalOwnedIndex ownedIndex;
 
+        private Container headerBannerHost = null!;
         private OsuSpriteText metaSummaryText = null!;
         private FillFlowContainer starHistogramSection = null!;
         private Container starHistogramHost = null!;
@@ -90,12 +91,14 @@ namespace osu.Game.Overlays.Collections
             APIToriiCollection collection,
             Action onBack,
             Action<APIToriiCollection>? onPublishImported = null,
-            Action<long>? onDeleted = null)
+            Action<long>? onDeleted = null,
+            Action<Action<string>>? onPickBannerImage = null)
         {
             this.collection = collection;
             this.onBack = onBack;
             this.onPublishImported = onPublishImported;
             this.onDeleted = onDeleted;
+            this.onPickBannerImage = onPickBannerImage;
 
             liked = collection.LikedByMe;
             likesCount = collection.LikesCount;
@@ -167,6 +170,15 @@ namespace osu.Game.Overlays.Collections
 
             if (isAuthor)
             {
+                if (onPickBannerImage != null)
+                {
+                    topActionFlow.Add(new ToriiCollectionButton("Banner", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.Image, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                    {
+                        TooltipText = "Upload a custom banner image (PNG, JPG, WebP) for this collection",
+                        Action = () => onPickBannerImage(uploadAndApplyBanner),
+                    });
+                }
+
                 topActionFlow.Add(new ToriiCollectionButton("Delete", ToriiCollectionsPalette.AccentDanger, icon: FontAwesome.Solid.Trash, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
                 {
                     TooltipText = "Delete this published collection",
@@ -221,13 +233,17 @@ namespace osu.Game.Overlays.Collections
                             AutoSizeAxes = Axes.Y,
                             Masking = true,
                             CornerRadius = ToriiCollectionsPalette.CornerCard,
-                            CornerExponent = BriefingTheme.SquircleExponent,
+                            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                             BorderThickness = 1f,
-                            BorderColour = accent.Opacity(0.32f),
+                            BorderColour = ToriiCollectionsPalette.BorderGlass,
                             Margin = new MarginPadding { Bottom = 12f },
                             Children = new Drawable[]
                             {
                                 new Box { RelativeSizeAxes = Axes.Both, Colour = ToriiCollectionsPalette.SurfaceCard },
+                                headerBannerHost = new Container
+                                {
+                                    RelativeSizeAxes = Axes.Both,
+                                },
                                 new FillFlowContainer
                                 {
                                     RelativeSizeAxes = Axes.X,
@@ -505,7 +521,7 @@ namespace osu.Game.Overlays.Collections
                             RelativeSizeAxes = Axes.Both,
                             Masking = true,
                             CornerRadius = ToriiCollectionsPalette.CornerCard,
-                            CornerExponent = BriefingTheme.SquircleExponent,
+                            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                             BorderThickness = 1f,
                             BorderColour = ToriiCollectionsPalette.BorderSubtle,
                             Children = new Drawable[]
@@ -538,7 +554,81 @@ namespace osu.Game.Overlays.Collections
                 },
             };
 
+            refreshHeaderBanner(force: true);
             refreshHistogramAndMeta();
+        }
+
+        private void refreshHeaderBanner(bool force = false)
+        {
+            if (headerBannerHost == null!)
+                return;
+
+            int heroSetId = (collection.CoverSetIds ?? Array.Empty<int>()).FirstOrDefault(id => id > 0);
+            if (heroSetId <= 0)
+                heroSetId = items.FirstOrDefault(i => i.BeatmapSetId > 0)?.BeatmapSetId ?? 0;
+
+            if (!force && heroSetId == currentBannerSetId && string.IsNullOrWhiteSpace(collection.BannerUrl))
+                return;
+
+            currentBannerSetId = heroSetId;
+            headerBannerHost.Child = new ToriiCollectionBannerSurface(
+                collection.BannerUrl,
+                heroSetId,
+                topScrimAlpha: 0.66f,
+                bottomScrimAlpha: 0.92f);
+        }
+
+        private void uploadAndApplyBanner(string filePath)
+        {
+            if (IsDisposed || collection.Id <= 0 || string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return;
+
+            try
+            {
+                var info = new FileInfo(filePath);
+                if (info.Length > 4 * 1024 * 1024)
+                {
+                    notifications?.Post(new SimpleErrorNotification { Text = "Banner image must be 4 MB or smaller." });
+                    return;
+                }
+            }
+            catch
+            {
+                notifications?.Post(new SimpleErrorNotification { Text = "Could not read selected banner file." });
+                return;
+            }
+
+            notifications?.Post(new SimpleNotification { Text = "Uploading custom collection banner..." });
+
+            var uploadReq = new UploadToriiCollectionBannerRequest(filePath);
+            uploadReq.Success += res => Schedule(() =>
+            {
+                if (IsDisposed || string.IsNullOrWhiteSpace(res.BannerUrl))
+                    return;
+
+                var updateReq = new UpdateToriiCollectionRequest(collection.Id, bannerUrl: res.BannerUrl);
+                updateReq.Success += updated => Schedule(() =>
+                {
+                    if (IsDisposed)
+                        return;
+
+                    collection.BannerUrl = updated.BannerUrl;
+                    refreshHeaderBanner(force: true);
+                    notifications?.Post(new SimpleNotification { Text = "Updated collection banner!" });
+                });
+                updateReq.Failure += _ => Schedule(() =>
+                {
+                    if (!IsDisposed)
+                        notifications?.Post(new SimpleErrorNotification { Text = "Could not save banner to collection." });
+                });
+                api.Queue(updateReq);
+            });
+            uploadReq.Failure += ex => Schedule(() =>
+            {
+                if (!IsDisposed)
+                    notifications?.Post(new SimpleErrorNotification { Text = $"Banner upload failed: {ex.Message}" });
+            });
+            api.Queue(uploadReq);
         }
 
         protected override void LoadComplete()
@@ -560,10 +650,13 @@ namespace osu.Game.Overlays.Collections
                         return;
 
                     items = detail.Items ?? new List<APIToriiCollectionItem>();
+                    if (!string.IsNullOrWhiteSpace(detail.BannerUrl))
+                        collection.BannerUrl = detail.BannerUrl;
                     downloadManager.EnrichItemsFromLocalRealm(items);
                     downloadManager.EnrichItemsFromCache(items);
                     ToriiCollectionDownloadManager.RecomputeCollectionStats(collection, items);
                     loadingText.Alpha = 0f;
+                    refreshHeaderBanner();
                     refreshHistogramAndMeta();
                     rebuildBeatmapRows();
                     resolveMissingHashMetadataOnline();
@@ -721,6 +814,7 @@ namespace osu.Game.Overlays.Collections
                     if (anyChanged)
                     {
                         ToriiCollectionDownloadManager.RecomputeCollectionStats(collection, items);
+                        refreshHeaderBanner();
                         refreshHistogramAndMeta();
                         rebuildBeatmapRows();
                     }
@@ -739,6 +833,7 @@ namespace osu.Game.Overlays.Collections
             if (newlyEnriched > 0)
             {
                 ToriiCollectionDownloadManager.RecomputeCollectionStats(collection, items);
+                refreshHeaderBanner();
                 refreshHistogramAndMeta();
                 rebuildBeatmapRows();
                 return;
@@ -746,7 +841,7 @@ namespace osu.Game.Overlays.Collections
 
             updateOwnershipSummary();
 
-            foreach (var row in beatmapsFlow.Children.OfType<BeatmapItemRow>())
+            foreach (var row in beatmapsFlow.Children.OfType<BeatmapSetGroupRow>())
                 row.RefreshState(ownedIndex, downloadManager);
         }
 
@@ -767,11 +862,12 @@ namespace osu.Game.Overlays.Collections
             ownedIndex = downloadManager.BuildOwnedIndex();
             beatmapsFlow.Clear();
 
-            IEnumerable<APIToriiCollectionItem> visible = rowFilter switch
+            var allGroups = ToriiBeatmapSetGroup.GroupItemsBySet(items);
+            IEnumerable<ToriiBeatmapSetGroup> visible = rowFilter switch
             {
-                BeatmapRowFilter.MissingOnly => items.Where(i => !ownedIndex.Owns(i)),
-                BeatmapRowFilter.OwnedOnly => items.Where(i => ownedIndex.Owns(i)),
-                _ => items,
+                BeatmapRowFilter.MissingOnly => allGroups.Where(g => g.Items.Any(i => !ownedIndex.Owns(i))),
+                BeatmapRowFilter.OwnedOnly => allGroups.Where(g => g.Items.Any(i => ownedIndex.Owns(i))),
+                _ => allGroups,
             };
 
             var visibleList = visible.ToList();
@@ -792,14 +888,14 @@ namespace osu.Game.Overlays.Collections
                 return;
             }
 
-            foreach (var item in visibleList)
+            foreach (var group in visibleList)
             {
-                // Cap initial rendered rows at 400 to keep scrolling silky-smooth even on giant 1500-map packs.
+                // Cap initial rendered rows at 400 sets to keep scrolling silky-smooth even on giant packs.
                 if (shown >= 400)
                 {
                     beatmapsFlow.Add(new OsuSpriteText
                     {
-                        Text = $"+ {visibleList.Count - shown} more beatmaps included when acquiring this collection",
+                        Text = $"+ {visibleList.Count - shown} more beatmapsets included when acquiring this collection",
                         Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                         Colour = ToriiCollectionsPalette.TextMuted,
                         Margin = new MarginPadding { Vertical = 8f, Left = 6f },
@@ -807,7 +903,7 @@ namespace osu.Game.Overlays.Collections
                     break;
                 }
 
-                beatmapsFlow.Add(new BeatmapItemRow(item, ownedIndex, downloadManager, colours, setId =>
+                beatmapsFlow.Add(new BeatmapSetGroupRow(group, ownedIndex, downloadManager, setId =>
                 {
                     if (setId > 0)
                         beatmapSetOverlay?.FetchAndShowBeatmapSet(setId);
@@ -923,59 +1019,83 @@ namespace osu.Game.Overlays.Collections
             base.Dispose(isDisposing);
         }
 
-        private partial class BeatmapItemRow : OsuClickableContainer, IHasTooltip
+        private partial class BeatmapSetGroupRow : OsuClickableContainer, IHasTooltip
         {
             public LocalisableString TooltipText { get; }
 
-            private readonly APIToriiCollectionItem item;
+            private readonly ToriiBeatmapSetGroup group;
             private Box rowBg = null!;
             private Box statusBg = null!;
             private OsuSpriteText statusText = null!;
 
-            public BeatmapItemRow(
-                APIToriiCollectionItem item,
+            public BeatmapSetGroupRow(
+                ToriiBeatmapSetGroup group,
                 LocalOwnedIndex ownedIndex,
                 ToriiCollectionDownloadManager downloadManager,
-                OsuColour colours,
                 Action<int> onClickSet)
             {
-                this.item = item;
+                this.group = group;
 
                 RelativeSizeAxes = Axes.X;
-                Height = 46f;
+                Height = 50f;
                 Masking = true;
                 CornerRadius = ToriiCollectionsPalette.CornerControl;
-                Action = () => onClickSet(item.BeatmapSetId);
+                MaskingSmoothness = ToriiCollectionsPalette.Smoothness;
+                Action = () => onClickSet(group.BeatmapSetId);
 
-                bool hasTitle = !string.IsNullOrWhiteSpace(item.Title);
-                Color4 srColour = item.Stars > 0 ? colours.ForStarDifficulty(item.Stars) : ToriiCollectionsPalette.TextMuted;
+                var primary = group.Primary;
+                bool hasTitle = !string.IsNullOrWhiteSpace(primary.Title);
+                bool multiDiff = group.Items.Count > 1;
 
                 string primaryTitle = hasTitle
-                    ? $"{(string.IsNullOrWhiteSpace(item.Artist) ? "" : item.Artist + " - ")}{item.Title}"
-                    : (item.BeatmapSetId > 0 ? $"Beatmapset #{item.BeatmapSetId}" : "Unknown / unsubmitted beatmap");
+                    ? $"{(string.IsNullOrWhiteSpace(primary.Artist) ? "" : primary.Artist + " - ")}{primary.Title}"
+                    : (group.BeatmapSetId > 0 ? $"Beatmapset #{group.BeatmapSetId}" : "Unknown / unsubmitted beatmap");
 
                 var subParts = new List<string>();
-                if (!string.IsNullOrWhiteSpace(item.Version))
-                    subParts.Add($"[{item.Version}]");
-                if (!string.IsNullOrWhiteSpace(item.Creator))
-                    subParts.Add($"mapped by {item.Creator}");
-                if (item.Bpm >= 20 && item.Bpm <= 1000)
-                    subParts.Add($"{item.Bpm:0} BPM");
-                if (!hasTitle && item.BeatmapSetId <= 0 && !string.IsNullOrWhiteSpace(item.Md5Hash))
+                if (multiDiff)
+                {
+                    subParts.Add($"{group.Items.Count} diffs");
+                }
+                else if (!string.IsNullOrWhiteSpace(primary.Version))
+                {
+                    subParts.Add($"[{primary.Version}]");
+                }
+
+                if (!string.IsNullOrWhiteSpace(primary.Creator))
+                    subParts.Add($"mapped by {primary.Creator}");
+                if (group.Bpm >= 20 && group.Bpm <= 1000)
+                    subParts.Add($"{group.Bpm:0} BPM");
+                if (!hasTitle && group.BeatmapSetId <= 0 && !string.IsNullOrWhiteSpace(primary.Md5Hash))
                     subParts.Add("not indexed locally or on server");
 
-                string subtitleLine = string.Join("   ", subParts);
+                string subtitleLine = string.Join("  /  ", subParts);
 
-                if (!string.IsNullOrWhiteSpace(item.Md5Hash) && !hasTitle)
-                    TooltipText = $"MD5: {item.Md5Hash}";
-                else if (item.BeatmapSetId > 0)
-                    TooltipText = "Click to view beatmapset";
-
-                Drawable thumbnail = new ToriiBeatmapCoverThumbnail(item.BeatmapSetId, new Vector2(56f, 34f), cornerRadius: 6f)
+                if (multiDiff)
                 {
-                    Anchor = Anchor.CentreLeft,
-                    Origin = Anchor.CentreLeft,
-                };
+                    var tipLines = group.Items
+                        .Take(12)
+                        .Select(i =>
+                        {
+                            string v = string.IsNullOrWhiteSpace(i.Version) ? "Diff" : i.Version;
+                            return i.Stars > 0 ? $"[{v}] {i.Stars:0.00}*" : $"[{v}]";
+                        })
+                        .ToList();
+
+                    if (group.Items.Count > 12)
+                        tipLines.Add($"+ {group.Items.Count - 12} more");
+                    if (group.BeatmapSetId > 0)
+                        tipLines.Add("Click to view beatmapset");
+
+                    TooltipText = string.Join("\n", tipLines);
+                }
+                else if (!string.IsNullOrWhiteSpace(primary.Md5Hash) && !hasTitle)
+                {
+                    TooltipText = $"MD5: {primary.Md5Hash}";
+                }
+                else if (group.BeatmapSetId > 0)
+                {
+                    TooltipText = "Click to view beatmapset";
+                }
 
                 Children = new Drawable[]
                 {
@@ -999,27 +1119,15 @@ namespace osu.Game.Overlays.Collections
                                 Spacing = new Vector2(10f, 0),
                                 Children = new Drawable[]
                                 {
-                                    thumbnail,
-                                    new Container
+                                    new ToriiBeatmapCoverThumbnail(group.BeatmapSetId, new Vector2(58f, 36f), cornerRadius: 6f)
                                     {
                                         Anchor = Anchor.CentreLeft,
                                         Origin = Anchor.CentreLeft,
-                                        Width = 46f,
-                                        Height = 22f,
-                                        Masking = true,
-                                        CornerRadius = 5f,
-                                        Children = new Drawable[]
-                                        {
-                                            new Box { RelativeSizeAxes = Axes.Both, Colour = srColour.Opacity(item.Stars > 0 ? 0.20f : 0.10f) },
-                                            new OsuSpriteText
-                                            {
-                                                Anchor = Anchor.Centre,
-                                                Origin = Anchor.Centre,
-                                                Text = item.Stars > 0 ? $"{item.Stars:0.00}*" : "--",
-                                                Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
-                                                Colour = item.Stars > 0 ? srColour.Lighten(0.15f) : ToriiCollectionsPalette.TextMuted,
-                                            },
-                                        },
+                                    },
+                                    new ToriiStarRatingRangePill(group.MinStars, group.MaxStars, height: 22f)
+                                    {
+                                        Anchor = Anchor.CentreLeft,
+                                        Origin = Anchor.CentreLeft,
                                     },
                                     new FillFlowContainer
                                     {
@@ -1035,14 +1143,14 @@ namespace osu.Game.Overlays.Collections
                                                 Text = primaryTitle,
                                                 Font = OsuFont.Torus.With(size: 13f, weight: hasTitle ? FontWeight.SemiBold : FontWeight.Medium),
                                                 Colour = hasTitle ? ToriiCollectionsPalette.TextPrimary : ToriiCollectionsPalette.TextSecondary,
-                                                MaxWidth = 470f,
+                                                MaxWidth = 430f,
                                             },
                                             new TruncatingSpriteText
                                             {
                                                 Text = subtitleLine,
                                                 Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.Medium),
                                                 Colour = ToriiCollectionsPalette.TextMuted,
-                                                MaxWidth = 470f,
+                                                MaxWidth = 430f,
                                                 Alpha = string.IsNullOrEmpty(subtitleLine) ? 0f : 1f,
                                             },
                                         },
@@ -1087,7 +1195,10 @@ namespace osu.Game.Overlays.Collections
 
             public void RefreshState(LocalOwnedIndex owned, ToriiCollectionDownloadManager manager)
             {
-                if (owned.Owns(item))
+                int ownedCount = group.Items.Count(owned.Owns);
+                int totalCount = group.Items.Count;
+
+                if (ownedCount >= totalCount && totalCount > 0)
                 {
                     statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.18f);
                     statusText.Colour = ToriiCollectionsPalette.AccentSuccess;
@@ -1095,8 +1206,29 @@ namespace osu.Game.Overlays.Collections
                     return;
                 }
 
-                var st = manager.GetItemState(item);
-                switch (st)
+                CollectionSetDownloadState aggregateState = CollectionSetDownloadState.Missing;
+                foreach (var it in group.Items)
+                {
+                    if (owned.Owns(it))
+                        continue;
+
+                    var st = manager.GetItemState(it);
+                    if (st == CollectionSetDownloadState.Downloading)
+                    {
+                        aggregateState = st;
+                        break;
+                    }
+                    if (st == CollectionSetDownloadState.Importing)
+                        aggregateState = st;
+                    else if (st == CollectionSetDownloadState.Queued && aggregateState != CollectionSetDownloadState.Importing)
+                        aggregateState = st;
+                    else if (st == CollectionSetDownloadState.Completed && aggregateState == CollectionSetDownloadState.Missing)
+                        aggregateState = st;
+                    else if (st == CollectionSetDownloadState.Failed && aggregateState == CollectionSetDownloadState.Missing)
+                        aggregateState = st;
+                }
+
+                switch (aggregateState)
                 {
                     case CollectionSetDownloadState.Completed:
                         statusBg.Colour = ToriiCollectionsPalette.AccentSuccess.Opacity(0.18f);
@@ -1105,7 +1237,7 @@ namespace osu.Game.Overlays.Collections
                         break;
 
                     case CollectionSetDownloadState.Downloading:
-                        int pct = (int)Math.Round(manager.GetSetProgress(item.BeatmapSetId) * 100f);
+                        int pct = (int)Math.Round(manager.GetSetProgress(group.BeatmapSetId) * 100f);
                         statusBg.Colour = ToriiCollectionsPalette.AccentPrimary.Opacity(0.22f);
                         statusText.Colour = ToriiCollectionsPalette.AccentPrimary;
                         statusText.Text = $"{pct}%";
@@ -1130,9 +1262,18 @@ namespace osu.Game.Overlays.Collections
                         break;
 
                     default:
-                        statusBg.Colour = Color4.White.Opacity(0.07f);
-                        statusText.Colour = ToriiCollectionsPalette.TextMuted;
-                        statusText.Text = "Missing";
+                        if (ownedCount > 0)
+                        {
+                            statusBg.Colour = ToriiCollectionsPalette.AccentAmber.Opacity(0.18f);
+                            statusText.Colour = ToriiCollectionsPalette.AccentAmber;
+                            statusText.Text = $"{ownedCount}/{totalCount} Owned";
+                        }
+                        else
+                        {
+                            statusBg.Colour = Color4.White.Opacity(0.07f);
+                            statusText.Colour = ToriiCollectionsPalette.TextMuted;
+                            statusText.Text = "Missing";
+                        }
                         break;
                 }
             }
