@@ -728,9 +728,11 @@ namespace osu.Game.Overlays.Collections
         private OsuSpriteText titleText = null!;
         private OsuSpriteText statusText = null!;
         private Box progressFill = null!;
+        private ToriiCollectionButton openReportButton = null!;
         private ToriiCollectionButton pauseButton = null!;
         private ToriiCollectionButton retryButton = null!;
         private ToriiCollectionButton cancelButton = null!;
+        private IconButton dismissButton = null!;
 
         public ToriiCollectionDownloadBar()
         {
@@ -807,18 +809,45 @@ namespace osu.Game.Overlays.Collections
                             Spacing = new Vector2(6f, 0),
                             Children = new Drawable[]
                             {
+                                openReportButton = new ToriiCollectionButton("Open Failed List", ToriiCollectionsPalette.AccentPrimary, primary: false, icon: FontAwesome.Solid.FileAlt, height: 26f, fontSize: 11f, horizontalPadding: 9f)
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Alpha = 0f,
+                                    TooltipText = "Open the saved text list of unavailable beatmaps",
+                                    Action = () => downloadManager.OpenLastFailedReport(),
+                                },
                                 retryButton = new ToriiCollectionButton("Retry Failed", ToriiCollectionsPalette.AccentAmber, primary: false, icon: FontAwesome.Solid.Redo, height: 26f, fontSize: 11f, horizontalPadding: 9f)
                                 {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
                                     Alpha = 0f,
                                     Action = () => downloadManager.RetryFailed(),
                                 },
                                 pauseButton = new ToriiCollectionButton("Pause", ToriiCollectionsPalette.AccentPrimary, primary: false, icon: FontAwesome.Solid.Pause, height: 26f, fontSize: 11f, horizontalPadding: 9f)
                                 {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
                                     Action = () => downloadManager.TogglePause(),
                                 },
                                 cancelButton = new ToriiCollectionButton("Cancel", ToriiCollectionsPalette.AccentDanger, primary: false, icon: FontAwesome.Solid.Times, height: 26f, fontSize: 11f, horizontalPadding: 9f)
                                 {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
                                     Action = () => downloadManager.CancelQueue(),
+                                },
+                                dismissButton = new IconButton
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Size = new Vector2(26f),
+                                    Icon = FontAwesome.Solid.Times,
+                                    IconScale = new Vector2(0.65f),
+                                    IconColour = Color4.White.Opacity(0.55f),
+                                    IconHoverColour = Color4.White,
+                                    TooltipText = "Dismiss",
+                                    Alpha = 0f,
+                                    Action = () => downloadManager.DismissFinishedBanner(),
                                 },
                             },
                         },
@@ -847,19 +876,38 @@ namespace osu.Game.Overlays.Collections
 
             string noVidTag = downloadManager.NoVideo ? "  [No Video]" : string.Empty;
             titleText.Text = $"{downloadManager.ActiveCollectionName}  ({downloadManager.CompletedSets}/{downloadManager.TotalSets} sets){noVidTag}";
-            statusText.Text = downloadManager.FailedSets > 0
-                ? $"{downloadManager.CurrentStatusText}  ({downloadManager.FailedSets} failed)"
-                : downloadManager.CurrentStatusText;
+
+            if (downloadManager.IsActive)
+            {
+                statusText.Text = downloadManager.FailedSets > 0
+                    ? $"{downloadManager.CurrentStatusText}  ({downloadManager.FailedSets} unavailable)"
+                    : downloadManager.CurrentStatusText;
+            }
+            else if (!string.IsNullOrEmpty(downloadManager.LastFailedReportRelativePath))
+            {
+                statusText.Text = $"{downloadManager.CurrentStatusText}  -  saved to {downloadManager.LastFailedReportRelativePath}";
+            }
+            else
+            {
+                statusText.Text = downloadManager.CurrentStatusText;
+            }
 
             progressFill.ResizeWidthTo(downloadManager.Progress, 200, Easing.OutQuint);
-            progressFill.FadeColour(downloadManager.IsPaused ? ToriiCollectionsPalette.AccentAmber : ToriiCollectionsPalette.AccentPrimary, 150);
+            progressFill.FadeColour(
+                !downloadManager.IsActive && downloadManager.HasFailedSets
+                    ? ToriiCollectionsPalette.AccentAmber
+                    : (downloadManager.IsPaused ? ToriiCollectionsPalette.AccentAmber : ToriiCollectionsPalette.AccentPrimary),
+                150);
 
+            bool finishedWithFailures = !downloadManager.IsActive && downloadManager.HasFailedSets;
             pauseButton.Alpha = downloadManager.IsActive ? 1f : 0f;
             pauseButton.Label = downloadManager.IsPaused ? "Resume" : "Pause";
             pauseButton.Icon = downloadManager.IsPaused ? FontAwesome.Solid.Play : FontAwesome.Solid.Pause;
 
             cancelButton.Alpha = downloadManager.IsActive ? 1f : 0f;
-            retryButton.Alpha = !downloadManager.IsActive && downloadManager.HasFailedSets ? 1f : 0f;
+            openReportButton.Alpha = finishedWithFailures && !string.IsNullOrEmpty(downloadManager.LastFailedReportFullPath) ? 1f : 0f;
+            retryButton.Alpha = finishedWithFailures ? 1f : 0f;
+            dismissButton.Alpha = finishedWithFailures ? 1f : 0f;
         }
 
         protected override void Dispose(bool isDisposing)

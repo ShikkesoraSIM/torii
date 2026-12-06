@@ -90,14 +90,18 @@ namespace osu.Game.Collections
         public int FailedSets { get; private set; }
         public int SkippedOwnedSets { get; private set; }
         public string CurrentStatusText { get; private set; } = string.Empty;
+        public string? LastFailedReportRelativePath { get; private set; }
+        public string? LastFailedReportFullPath { get; private set; }
 
         public float Progress => TotalSets > 0 ? Math.Clamp((float)(CompletedSets + FailedSets) / TotalSets, 0f, 1f) : 0f;
 
         private readonly ConcurrentDictionary<int, CollectionSetDownloadState> setStates = new ConcurrentDictionary<int, CollectionSetDownloadState>();
+        private readonly ConcurrentDictionary<string, CollectionSetDownloadState> hashStates = new ConcurrentDictionary<string, CollectionSetDownloadState>(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<int, float> setProgress = new ConcurrentDictionary<int, float>();
         private readonly List<QueuedSetWork> failedWork = new List<QueuedSetWork>();
 
         private CancellationTokenSource? queueCts;
+        private int queueGeneration;
         private ManualResetEventSlim pauseGate = new ManualResetEventSlim(true);
 
         private sealed class QueuedSetWork
@@ -107,10 +111,22 @@ namespace osu.Game.Collections
             public string Md5Hash { get; set; } = string.Empty;
             public string DisplayTitle { get; set; } = string.Empty;
             public string? TargetCollectionName { get; set; }
+            public string FailureReason { get; set; } = string.Empty;
         }
 
         public CollectionSetDownloadState GetSetState(int beatmapSetId) =>
             beatmapSetId > 0 && setStates.TryGetValue(beatmapSetId, out var s) ? s : CollectionSetDownloadState.Missing;
+
+        public CollectionSetDownloadState GetItemState(APIToriiCollectionItem item)
+        {
+            if (item.BeatmapSetId > 0 && setStates.TryGetValue(item.BeatmapSetId, out var s))
+                return s;
+
+            if (!string.IsNullOrEmpty(item.Md5Hash) && hashStates.TryGetValue(item.Md5Hash, out var hs))
+                return hs;
+
+            return CollectionSetDownloadState.Missing;
+        }
 
         public float GetSetProgress(int beatmapSetId) =>
             beatmapSetId > 0 && setProgress.TryGetValue(beatmapSetId, out float p) ? p : 0f;
@@ -122,6 +138,29 @@ namespace osu.Game.Collections
                 lock (failedWork)
                     return failedWork.Count > 0;
             }
+        }
+
+        public void OpenLastFailedReport()
+        {
+            if (string.IsNullOrEmpty(LastFailedReportRelativePath) || string.IsNullOrEmpty(LastFailedReportFullPath) || !File.Exists(LastFailedReportFullPath))
+                return;
+
+            storage.PresentFileExternally(LastFailedReportRelativePath);
+        }
+
+        public void DismissFinishedBanner()
+        {
+            if (IsActive)
+                return;
+
+            lock (failedWork)
+                failedWork.Clear();
+
+            FailedSets = 0;
+            LastFailedReportRelativePath = null;
+            LastFailedReportFullPath = null;
+            CurrentStatusText = string.Empty;
+            notifyStateChanged();
         }
 
         /// <summary>
@@ -463,7 +502,12 @@ namespace osu.Game.Collections
 
             notifications?.Post(new SimpleNotification
             {
-                Text = $"Exported '{name}' ({items.Count} maps) to exports/{fileName}",
+                Text = $"Exported '{name}' ({items.Count} maps) to exports/{fileName} (click to show).",
+                Activated = () =>
+                {
+                    exports.PresentFileExternally(fileName);
+                    return true;
+                },
             });
 
             return fullPath;
@@ -493,6 +537,8 @@ namespace osu.Game.Collections
                     skippedOwned++;
                     if (item.BeatmapSetId > 0)
                         setStates[item.BeatmapSetId] = CollectionSetDownloadState.Owned;
+                    if (!string.IsNullOrEmpty(item.Md5Hash))
+                        hashStates[item.Md5Hash] = CollectionSetDownloadState.Owned;
                     continue;
                 }
 
@@ -502,6 +548,8 @@ namespace osu.Game.Collections
                         continue;
 
                     setStates[item.BeatmapSetId] = CollectionSetDownloadState.Queued;
+                    if (!string.IsNullOrEmpty(item.Md5Hash))
+                        hashStates[item.Md5Hash] = CollectionSetDownloadState.Queued;
                     setProgress[item.BeatmapSetId] = 0f;
                     work.Add(new QueuedSetWork
                     {
@@ -517,6 +565,9 @@ namespace osu.Game.Collections
                     string key = !string.IsNullOrEmpty(item.Md5Hash) ? item.Md5Hash : item.BeatmapId.ToString();
                     if (!queuedMd5s.Add(key))
                         continue;
+
+                    if (!string.IsNullOrEmpty(item.Md5Hash))
+                        hashStates[item.Md5Hash] = CollectionSetDownloadState.Queued;
 
                     work.Add(new QueuedSetWork
                     {
@@ -556,11 +607,14 @@ namespace osu.Game.Collections
 
             foreach (var w in retryList)
             {
+                w.FailureReason = string.Empty;
                 if (w.BeatmapSetId > 0)
                 {
                     setStates[w.BeatmapSetId] = CollectionSetDownloadState.Queued;
                     setProgress[w.BeatmapSetId] = 0f;
                 }
+                if (!string.IsNullOrEmpty(w.Md5Hash))
+                    hashStates[w.Md5Hash] = CollectionSetDownloadState.Queued;
             }
 
             startQueue(ActiveCollectionName, retryList, NoVideo, SkippedOwnedSets);
@@ -583,6 +637,7 @@ namespace osu.Game.Collections
 
         public void CancelQueue()
         {
+            Interlocked.Increment(ref queueGeneration);
             queueCts?.Cancel();
             pauseGate.Set();
             IsActive = false;
@@ -593,9 +648,11 @@ namespace osu.Game.Collections
 
         private void startQueue(string name, List<QueuedSetWork> work, bool noVideo, int skippedOwned)
         {
-            queueCts?.Cancel();
-            queueCts?.Dispose();
+            int gen = Interlocked.Increment(ref queueGeneration);
+            var previousCts = queueCts;
             var cts = queueCts = new CancellationTokenSource();
+            previousCts?.Cancel();
+            previousCts?.Dispose();
             pauseGate.Set();
 
             lock (failedWork)
@@ -609,13 +666,16 @@ namespace osu.Game.Collections
             CompletedSets = 0;
             FailedSets = 0;
             SkippedOwnedSets = skippedOwned;
+            LastFailedReportRelativePath = null;
+            LastFailedReportFullPath = null;
             CurrentStatusText = $"Starting {work.Count} beatmapset{(work.Count == 1 ? "" : "s")}...";
             notifyStateChanged();
 
-            Task.Run(() => runQueueAsync(work, noVideo, cts.Token), cts.Token);
+            var ownedAtStart = BuildOwnedIndex();
+            Task.Run(() => runQueueAsync(gen, work, noVideo, ownedAtStart.BeatmapSetIds, cts.Token), cts.Token);
         }
 
-        private async Task runQueueAsync(List<QueuedSetWork> work, bool noVideo, CancellationToken ct)
+        private async Task runQueueAsync(int gen, List<QueuedSetWork> work, bool noVideo, HashSet<int> ownedSetIds, CancellationToken ct)
         {
             using var semaphore = new SemaphoreSlim(max_concurrent_downloads, max_concurrent_downloads);
             var tasks = new List<Task>();
@@ -641,7 +701,7 @@ namespace osu.Game.Collections
                     {
                         try
                         {
-                            await processOneSetAsync(item, noVideo, resolvedSetIds, ct).ConfigureAwait(false);
+                            await processOneSetAsync(item, noVideo, ownedSetIds, resolvedSetIds, ct).ConfigureAwait(false);
                         }
                         finally
                         {
@@ -657,32 +717,67 @@ namespace osu.Game.Collections
             catch (OperationCanceledException)
             {
             }
+            catch (ObjectDisposedException)
+            {
+            }
             catch (Exception ex)
             {
                 Logger.Error(ex, "Torii collection download queue encountered an unexpected error.");
             }
             finally
             {
+                string? reportRelPath = null;
+                string? reportFullPath = null;
+                List<QueuedSetWork> failedSnapshot;
+
+                lock (failedWork)
+                    failedSnapshot = new List<QueuedSetWork>(failedWork);
+
+                if (!ct.IsCancellationRequested && failedSnapshot.Count > 0)
+                    writeFailedReport(ActiveCollectionName, CompletedSets, failedSnapshot, out reportRelPath, out reportFullPath);
+
                 Schedule(() =>
                 {
-                    if (queueCts == null || queueCts.Token != ct)
+                    if (Volatile.Read(ref queueGeneration) != gen)
                         return;
 
                     IsActive = false;
                     IsPaused = false;
+                    LastFailedReportRelativePath = reportRelPath;
+                    LastFailedReportFullPath = reportFullPath;
 
                     if (!ct.IsCancellationRequested)
                     {
                         CurrentStatusText = FailedSets > 0
-                            ? $"Done: {CompletedSets} downloaded, {FailedSets} failed"
+                            ? $"Finished: {CompletedSets} downloaded, {FailedSets} unavailable"
                             : $"Completed: {CompletedSets} downloaded";
 
-                        notifications?.Post(new SimpleNotification
+                        if (FailedSets > 0)
                         {
-                            Text = FailedSets > 0
-                                ? $"Collection '{ActiveCollectionName}': {CompletedSets} downloaded, {FailedSets} unavailable."
-                                : $"Collection '{ActiveCollectionName}': downloaded {CompletedSets} beatmapset{(CompletedSets == 1 ? "" : "s")}!",
-                        });
+                            string reportHint = !string.IsNullOrEmpty(reportRelPath)
+                                ? $" Saved missing list to {reportRelPath} (click to open)."
+                                : string.Empty;
+
+                            string? relPathToOpen = reportRelPath;
+                            string? fullPathToCheck = reportFullPath;
+                            notifications?.Post(new SimpleNotification
+                            {
+                                Text = $"Collection '{ActiveCollectionName}': {CompletedSets} downloaded, {FailedSets} unavailable (unsubmitted or removed).{reportHint}",
+                                Activated = () =>
+                                {
+                                    if (!string.IsNullOrEmpty(relPathToOpen) && !string.IsNullOrEmpty(fullPathToCheck) && File.Exists(fullPathToCheck))
+                                        storage.PresentFileExternally(relPathToOpen);
+                                    return true;
+                                },
+                            });
+                        }
+                        else
+                        {
+                            notifications?.Post(new SimpleNotification
+                            {
+                                Text = $"Collection '{ActiveCollectionName}': downloaded {CompletedSets} beatmapset{(CompletedSets == 1 ? "" : "s")}!",
+                            });
+                        }
                     }
 
                     notifyStateChanged();
@@ -690,9 +785,69 @@ namespace osu.Game.Collections
             }
         }
 
+        private void writeFailedReport(
+            string collectionName,
+            int downloadedCount,
+            List<QueuedSetWork> failedItems,
+            out string? relativePath,
+            out string? fullPath)
+        {
+            relativePath = null;
+            fullPath = null;
+
+            try
+            {
+                string safeName = sanitizeFileName(collectionName);
+                if (string.IsNullOrWhiteSpace(safeName))
+                    safeName = "Collection";
+
+                var failedDir = storage.GetStorageForDirectory(Path.Combine("Collections", "Failed"));
+                string fileName = $"{safeName}_failed.txt";
+                string targetFullPath = failedDir.GetFullPath(fileName, createIfNotExisting: true);
+
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine($"Torii Collections - Unavailable Beatmaps Report");
+                sb.AppendLine($"Collection: {collectionName}");
+                sb.AppendLine($"Generated:  {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+                sb.AppendLine($"Summary:    {downloadedCount} downloaded, {failedItems.Count} unavailable");
+                sb.AppendLine(new string('-', 64));
+                sb.AppendLine();
+
+                foreach (var group in failedItems.GroupBy(f => string.IsNullOrEmpty(f.FailureReason) ? "Unavailable" : f.FailureReason))
+                {
+                    sb.AppendLine($"[{group.Key}] ({group.Count()})");
+                    foreach (var entry in group)
+                    {
+                        var parts = new List<string>();
+                        if (entry.BeatmapSetId > 0)
+                            parts.Add($"set:{entry.BeatmapSetId}");
+                        if (entry.BeatmapId > 0)
+                            parts.Add($"map:{entry.BeatmapId}");
+                        if (!string.IsNullOrWhiteSpace(entry.DisplayTitle))
+                            parts.Add(entry.DisplayTitle);
+                        if (!string.IsNullOrWhiteSpace(entry.Md5Hash))
+                            parts.Add($"md5:{entry.Md5Hash}");
+
+                        sb.AppendLine("  - " + string.Join(" | ", parts));
+                    }
+
+                    sb.AppendLine();
+                }
+
+                File.WriteAllText(targetFullPath, sb.ToString());
+                relativePath = $"Collections/Failed/{fileName}";
+                fullPath = targetFullPath;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to write Torii collection failed beatmaps report.");
+            }
+        }
+
         private async Task processOneSetAsync(
             QueuedSetWork item,
             bool noVideo,
+            HashSet<int> ownedSetIds,
             ConcurrentDictionary<int, byte> resolvedSetIds,
             CancellationToken ct)
         {
@@ -716,13 +871,18 @@ namespace osu.Game.Collections
 
             if (item.BeatmapSetId <= 0)
             {
+                item.FailureReason = "Not found on server / unsubmitted";
                 recordFailure(item);
                 return;
             }
 
-            // Avoid duplicate downloads if two hash-only entries resolved to the same beatmapset.
-            if (!resolvedSetIds.TryAdd(item.BeatmapSetId, 0))
+            // Skip if hash lookup resolved to a beatmapset already installed locally or already queued in this batch.
+            if (ownedSetIds.Contains(item.BeatmapSetId) || !resolvedSetIds.TryAdd(item.BeatmapSetId, 0))
             {
+                setStates[item.BeatmapSetId] = CollectionSetDownloadState.Completed;
+                if (!string.IsNullOrEmpty(item.Md5Hash))
+                    hashStates[item.Md5Hash] = CollectionSetDownloadState.Completed;
+
                 Schedule(() =>
                 {
                     CompletedSets++;
@@ -732,6 +892,8 @@ namespace osu.Game.Collections
             }
 
             setStates[item.BeatmapSetId] = CollectionSetDownloadState.Downloading;
+            if (!string.IsNullOrEmpty(item.Md5Hash))
+                hashStates[item.Md5Hash] = CollectionSetDownloadState.Downloading;
             setProgress[item.BeatmapSetId] = 0f;
 
             Schedule(() =>
@@ -742,6 +904,7 @@ namespace osu.Game.Collections
 
             string? downloadedPath = null;
             bool succeeded = false;
+            bool importAttempted = false;
 
             for (int attempt = 0; attempt < 2 && !ct.IsCancellationRequested; attempt++)
             {
@@ -756,7 +919,10 @@ namespace osu.Game.Collections
 
             if (!string.IsNullOrEmpty(downloadedPath) && File.Exists(downloadedPath) && !ct.IsCancellationRequested)
             {
+                importAttempted = true;
                 setStates[item.BeatmapSetId] = CollectionSetDownloadState.Importing;
+                if (!string.IsNullOrEmpty(item.Md5Hash))
+                    hashStates[item.Md5Hash] = CollectionSetDownloadState.Importing;
                 setProgress[item.BeatmapSetId] = 0.95f;
                 notifyStateChanged();
 
@@ -805,6 +971,8 @@ namespace osu.Game.Collections
             if (succeeded)
             {
                 setStates[item.BeatmapSetId] = CollectionSetDownloadState.Completed;
+                if (!string.IsNullOrEmpty(item.Md5Hash))
+                    hashStates[item.Md5Hash] = CollectionSetDownloadState.Completed;
                 setProgress[item.BeatmapSetId] = 1f;
                 Schedule(() =>
                 {
@@ -814,6 +982,9 @@ namespace osu.Game.Collections
             }
             else if (!ct.IsCancellationRequested)
             {
+                item.FailureReason = importAttempted
+                    ? "Import failed (corrupt or unsupported archive)"
+                    : "Download unavailable (removed, DMCA, or mirror offline)";
                 recordFailure(item);
             }
         }
@@ -822,6 +993,8 @@ namespace osu.Game.Collections
         {
             if (item.BeatmapSetId > 0)
                 setStates[item.BeatmapSetId] = CollectionSetDownloadState.Failed;
+            if (!string.IsNullOrEmpty(item.Md5Hash))
+                hashStates[item.Md5Hash] = CollectionSetDownloadState.Failed;
 
             lock (failedWork)
                 failedWork.Add(item);
@@ -878,8 +1051,14 @@ namespace osu.Game.Collections
 
         private void waitIfPaused(CancellationToken ct)
         {
-            if (!pauseGate.IsSet)
-                pauseGate.Wait(ct);
+            try
+            {
+                if (!pauseGate.IsSet)
+                    pauseGate.Wait(ct);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         private void notifyStateChanged() => Schedule(() => StateChanged?.Invoke());
