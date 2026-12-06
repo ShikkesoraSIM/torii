@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Textures;
 using osu.Framework.Logging;
 using osu.Framework.Platform;
 using osu.Game.Beatmaps;
@@ -49,7 +50,8 @@ namespace osu.Game.Collections
         int TotalHashes,
         int OwnedCount,
         int MissingCount,
-        DateTimeOffset LastModified
+        DateTimeOffset LastModified,
+        int[] SampleCoverSetIds
     );
 
     /// <summary>
@@ -77,7 +79,13 @@ namespace osu.Game.Collections
         private Storage storage { get; set; } = null!;
 
         [Resolved(CanBeNull = true)]
+        private GameHost? host { get; set; }
+
+        [Resolved(CanBeNull = true)]
         private INotificationOverlay? notifications { get; set; }
+
+        private ToriiCollectionAssetCache? assetCache;
+        private readonly object assetCacheLock = new object();
 
         public event Action? StateChanged;
 
@@ -140,6 +148,34 @@ namespace osu.Game.Collections
             }
         }
 
+        private ToriiCollectionAssetCache? getAssetCache()
+        {
+            if (assetCache != null)
+                return assetCache;
+
+            if (storage == null)
+                return null;
+
+            lock (assetCacheLock)
+            {
+                if (assetCache != null)
+                    return assetCache;
+
+                string apiRoot = api?.Endpoints.APIUrl ?? "https://api.toriinova.com";
+                assetCache = new ToriiCollectionAssetCache(storage, host, apiRoot);
+                return assetCache;
+            }
+        }
+
+        public Texture? GetCachedCoverTexture(int beatmapSetId) =>
+            getAssetCache()?.GetCoverTexture(beatmapSetId);
+
+        public int EnrichItemsFromCache(IList<APIToriiCollectionItem> items) =>
+            getAssetCache()?.EnrichFromMetadataCache(items) ?? 0;
+
+        public void StoreResolvedMetadata(IEnumerable<APIToriiCollectionItem> items) =>
+            getAssetCache()?.StoreMetadata(items);
+
         public void OpenLastFailedReport()
         {
             if (string.IsNullOrEmpty(LastFailedReportRelativePath) || string.IsNullOrEmpty(LastFailedReportFullPath) || !File.Exists(LastFailedReportFullPath))
@@ -191,20 +227,36 @@ namespace osu.Game.Collections
 
         public List<LocalCollectionSummary> GetLocalCollectionSummaries()
         {
-            var owned = BuildOwnedIndex();
             var list = new List<LocalCollectionSummary>();
 
             realm.Run(r =>
             {
+                var setIdByMd5 = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var set in r.All<BeatmapSetInfo>().Where(s => !s.DeletePending))
+                {
+                    int setId = Math.Max(0, set.OnlineID);
+                    foreach (var bm in set.Beatmaps)
+                    {
+                        if (!string.IsNullOrEmpty(bm.MD5Hash) && !setIdByMd5.ContainsKey(bm.MD5Hash))
+                            setIdByMd5[bm.MD5Hash] = setId;
+                    }
+                }
+
                 foreach (var c in r.All<BeatmapCollection>().OrderBy(c => c.Name))
                 {
                     int total = c.BeatmapMD5Hashes.Count;
                     int ownedCount = 0;
+                    var sampleCovers = new List<int>(3);
+                    var seenCovers = new HashSet<int>();
 
                     foreach (string hash in c.BeatmapMD5Hashes)
                     {
-                        if (!string.IsNullOrEmpty(hash) && owned.Md5Hashes.Contains(hash))
+                        if (!string.IsNullOrEmpty(hash) && setIdByMd5.TryGetValue(hash, out int setId))
+                        {
                             ownedCount++;
+                            if (setId > 0 && sampleCovers.Count < 3 && seenCovers.Add(setId))
+                                sampleCovers.Add(setId);
+                        }
                     }
 
                     list.Add(new LocalCollectionSummary(
@@ -213,7 +265,8 @@ namespace osu.Game.Collections
                         total,
                         ownedCount,
                         Math.Max(0, total - ownedCount),
-                        c.LastModified));
+                        c.LastModified,
+                        sampleCovers.ToArray()));
                 }
             });
 
@@ -1089,6 +1142,7 @@ namespace osu.Game.Collections
             queueCts?.Dispose();
             pauseGate.Set();
             pauseGate.Dispose();
+            assetCache?.Dispose();
             base.Dispose(isDisposing);
         }
     }

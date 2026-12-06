@@ -76,6 +76,7 @@ namespace osu.Game.Collections
 
                         manager?.AddOrMergeLocalCollection(extColl.Name, apiItems.Select(i => i.Md5Hash));
                         manager?.EnrichItemsFromLocalRealm(apiItems);
+                        manager?.EnrichItemsFromCache(apiItems);
 
                         var collDto = new APIToriiCollection
                         {
