@@ -69,6 +69,8 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddStep("switch to My Collections tab", () => overlay.SwitchToMyCollectionsForTest());
             AddUntilStep("My Collections text box loaded", () =>
                 overlay.ChildrenOfType<ToriiGlassTextBox>().Any(t => t.IsLoaded));
+            AddAssert("My Collections text box height stays single-line", () =>
+                overlay.ChildrenOfType<ToriiGlassTextBox>().All(t => t.DrawHeight > 20f && t.DrawHeight <= 44f));
 
             AddStep("open imported collection detail view", () =>
             {

@@ -37,6 +37,8 @@ namespace osu.Game.Overlays.ToriiBriefing
         public APIUser User;
         public List<SoloScoreInfo> TopScores;
         public ToriiBriefingRadarResponse Radar;
+        public BriefingPayload DisplayedPayload;
+        public bool WasAutoShown;
         public bool IsComplete => remainingBlockingRequests <= 0;
 
         public PendingBriefing(int requestId, string sessionKey, APIUser localUser, RulesetInfo ruleset, bool usePpDev)
@@ -49,6 +51,10 @@ namespace osu.Game.Overlays.ToriiBriefing
         }
 
         public void MarkBlockingComplete() => remainingBlockingRequests--;
+
+        public bool CanApplyRadar(int latestRequestId, int? currentUserId, BriefingPayload currentPayload)
+            => DisplayedPayload != null && ReferenceEquals(DisplayedPayload, currentPayload)
+               && RequestId == latestRequestId && LocalUser.Id == currentUserId;
     }
 
     /// <summary>
@@ -58,6 +64,7 @@ namespace osu.Game.Overlays.ToriiBriefing
     /// </summary>
     internal sealed class BriefingPayload
     {
+        public bool DataIncomplete;
         public APIUser User;
         public RulesetInfo Ruleset;
         public string Variant;
@@ -95,6 +102,7 @@ namespace osu.Game.Overlays.ToriiBriefing
     /// </summary>
     internal sealed class StoredBriefing
     {
+        public bool DataIncomplete { get; set; }
         public int UserId { get; set; }
         public string Username { get; set; }
         public string Ruleset { get; set; }
@@ -158,8 +166,27 @@ namespace osu.Game.Overlays.ToriiBriefing
     /// <summary>One dojo radar event (snipe / leaderboard movement) shown in the radar card.</summary>
     internal sealed class BriefingRadarEvent
     {
+        public string Type { get; set; }
+        public int? BeatmapId { get; set; }
+        public string BeatmapTitle { get; set; }
+        public int? PreviousPosition { get; set; }
+        public int? CurrentPosition { get; set; }
         public string Title { get; set; }
         public string Detail { get; set; }
         public string Severity { get; set; }
+
+        public bool LostFirstPlace => Type == "sniped" && PreviousPosition == 1 && CurrentPosition > 1;
+
+        public static BriefingRadarEvent FromApi(ToriiBriefingRadarEvent entry) => new BriefingRadarEvent
+        {
+            Type = entry.Type,
+            BeatmapId = entry.BeatmapId is > 0 and <= int.MaxValue ? (int)entry.BeatmapId.Value : null,
+            BeatmapTitle = entry.BeatmapTitle,
+            PreviousPosition = entry.PreviousPosition,
+            CurrentPosition = entry.CurrentPosition,
+            Title = string.IsNullOrEmpty(entry.Headline) ? "Map position changed" : entry.Headline,
+            Detail = entry.Detail,
+            Severity = entry.Severity,
+        };
     }
 }

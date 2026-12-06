@@ -169,6 +169,18 @@ namespace osu.Game.Online.API.Requests
         public long Id { get; set; }
     }
 
+    public class APIToriiResolveHashesResponse
+    {
+        [JsonProperty("items")]
+        public List<APIToriiCollectionItem> Items { get; set; } = new List<APIToriiCollectionItem>();
+
+        [JsonProperty("resolved")]
+        public int Resolved { get; set; }
+
+        [JsonProperty("requested")]
+        public int Requested { get; set; }
+    }
+
     public class GetToriiCollectionsRequest : APIRequest<APIToriiCollectionListResponse>
     {
         public string? Query { get; init; }
@@ -354,5 +366,26 @@ namespace osu.Game.Online.API.Requests
         }
 
         protected override string Target => $@"torii/collections/{collectionId}/download";
+    }
+
+    public class ResolveToriiCollectionHashesRequest : APIRequest<APIToriiResolveHashesResponse>
+    {
+        private readonly IReadOnlyList<string> hashes;
+
+        public ResolveToriiCollectionHashesRequest(IReadOnlyList<string> hashes)
+        {
+            this.hashes = hashes;
+        }
+
+        protected override WebRequest CreateWebRequest()
+        {
+            var req = base.CreateWebRequest();
+            req.Method = HttpMethod.Post;
+            req.ContentType = @"application/json";
+            req.AddRaw(JsonConvert.SerializeObject(new { hashes }));
+            return req;
+        }
+
+        protected override string Target => @"torii/collections/resolve-hashes";
     }
 }

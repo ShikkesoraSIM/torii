@@ -1,11 +1,10 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -16,43 +15,26 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
-using osu.Framework.Graphics.Sprites;
-using osu.Framework.Graphics.Textures;
+using osu.Framework.Input.Events;
 using osu.Framework.Logging;
 using osu.Framework.Platform;
 using osu.Game.Configuration;
-using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
-using osu.Game.Graphics.Sprites;
-using osu.Game.Graphics.UserInterface;
-using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.IO.Serialization;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Online.Chat;
 using osu.Game.Rulesets;
-using osuTK;
 using osuTK.Graphics;
 
 namespace osu.Game.Overlays.ToriiBriefing
 {
     /// <summary>
     /// Post-login welcome overlay that summarises the changes the user
-    /// missed since their previous session — rank/pp movement, recalcs,
+    /// missed since their previous session: rank/pp movement, recalcs,
     /// unread chat, dojo radar events.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This file is the controller / data-flow layer. The view layer is
-    /// split across <see cref="BriefingTheme"/> (visual constants),
-    /// <see cref="BriefingGlass"/> (the Liquid Glass material), the four
-    /// drawable files (<see cref="BriefingCard"/>, <see cref="BriefingRecalcCard"/>,
-    /// <see cref="BriefingPill"/>, <see cref="BriefingSectionHeader"/>),
-    /// and the model file (<c>BriefingModels.cs</c>). The decomposition
-    /// replaced a 1700-line monolith.
-    /// </para>
-    /// </remarks>
     public partial class ToriiBriefingOverlay : OsuFocusedOverlayContainer
     {
         private const string snapshot_filename = @"briefing-state.json";
@@ -68,20 +50,13 @@ namespace osu.Game.Overlays.ToriiBriefing
         private IAPIProvider api;
         private RulesetStore rulesets;
         private Storage briefingStorage;
-        private TextureStore textures;
+        private BriefingWelcomePanel panel;
+        private BriefingPayload displayedPayload;
 
-        private BriefingGlass panel;
+        [Resolved(canBeNull: true)]
+        private OsuConfigManager config { get; set; }
 
-        /// <summary>
-        /// Test-only accessor for the panel so visual A/B test scenes
-        /// can swap shadow / surface settings live without rebuilding
-        /// the briefing each time.
-        /// </summary>
-        internal BriefingGlass PanelGlass => panel;
-
-        private OsuSpriteText title;
-        private OsuSpriteText subtitle;
-        private FillFlowContainer cardFlow;
+        private bool reducedMotion => config?.Get<bool>(OsuSetting.CosmeticsReducedMotion) ?? false;
 
         protected override string PopInSampleName => @"UI/overlay-big-pop-in";
         protected override string PopOutSampleName => @"UI/overlay-big-pop-out";
@@ -96,312 +71,19 @@ namespace osu.Game.Overlays.ToriiBriefing
         }
 
         [BackgroundDependencyLoader]
-        private void load(IAPIProvider api, RulesetStore rulesets, Storage storage, TextureStore textures)
+        private void load(IAPIProvider api, RulesetStore rulesets, Storage storage, OsuGame game)
         {
             this.api = api;
             this.rulesets = rulesets;
-            this.textures = textures;
             briefingStorage = storage.GetStorageForDirectory(@"torii");
-
             InternalChildren = new Drawable[]
             {
-                // Scrim. Slightly less opaque than before — lets the panel's
-                // glow bleed onto whatever is behind, which sells the "lifted
-                // glass" feel. The user's eye still parks on the panel because
-                // it's the brightest thing on screen.
-                new Box
+                new DismissBackdrop(Hide),
+                panel = new BriefingWelcomePanel(Hide, beatmapId =>
                 {
-                    RelativeSizeAxes = Axes.Both,
-                    Colour = ColourInfo.GradientVertical(
-                        Color4.Black.Opacity(0.62f),
-                        Color4.Black.Opacity(0.72f)),
-                },
-                new Container
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    RelativeSizeAxes = Axes.Both,
-                    Size = new Vector2(0.92f, 0.9f),
-                    FillMode = FillMode.Fit,
-                    FillAspectRatio = 1.62f,
-                    Child = panel = new BriefingGlass
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        // Panel uses fixed (Both-relative) content sizing rather than the
-                        // default card mode — the GridContainer inside fills the whole panel.
-                        RelativeContentSize = Axes.Both,
-                        CornerSize = BriefingTheme.CornerLg,
-                        // Default panel shadow — neutral black "soft deep distant" recipe
-                        // (winning vote from the visual test browser). Big radius + low
-                        // opacity = the panel feels far away from whatever is behind it,
-                        // cinematic feel without competing with brand colours.
-                        //
-                        // On mobile the radius is throttled hard: a Gaussian blur's GPU
-                        // cost scales with radius² so a 60-px radius shadow on a tablet
-                        // screen costs ~12× more than an 18-px one. Opacity is bumped a
-                        // touch to compensate for the visual weight loss.
-                        ShadowColor = Color4.Black,
-                        ShadowOpacity = osu.Framework.RuntimeInfo.IsDesktop ? 0.30f : 0.45f,
-                        ShadowRadius = osu.Framework.RuntimeInfo.IsDesktop ? 60f : 18f,
-                        ShadowRoundness = osu.Framework.RuntimeInfo.IsDesktop ? 16f : 8f,
-                        ShadowOffset = new Vector2(0, osu.Framework.RuntimeInfo.IsDesktop ? 24f : 8f),
-                        SurfaceLift = 1.0f, // panel = base; cards lift above it
-                        SpecularStrength = 0.18f,
-                        SpecularHeight = 80f, // bigger ribbon for the panel's larger surface
-                        Child = new Container
-                        {
-                            RelativeSizeAxes = Axes.Both,
-                            Children = new Drawable[]
-                            {
-                                // Decorative Torii silhouette anchored bottom-right at very
-                                // low opacity — gives the panel something visually behind
-                                // the card stack so the cards feel "above" rather than
-                                // "stickered onto a flat dark slab". Only the corner edges
-                                // peek through; cards cover the centre.
-                                createPanelDecoration(),
-                                new Container
-                                {
-                                    RelativeSizeAxes = Axes.Both,
-                                    Padding = new MarginPadding
-                                    {
-                                        Horizontal = BriefingTheme.SpacingXl,
-                                        Vertical = BriefingTheme.SpacingLg + 4,
-                                    },
-                                    Child = new GridContainer
-                                    {
-                                        RelativeSizeAxes = Axes.Both,
-                                        RowDimensions = new[]
-                                        {
-                                            new Dimension(GridSizeMode.AutoSize),
-                                            new Dimension(),
-                                            new Dimension(GridSizeMode.AutoSize),
-                                        },
-                                        Content = new[]
-                                        {
-                                            new Drawable[] { createHeader() },
-                                            new Drawable[]
-                                            {
-                                                new OsuScrollContainer
-                                                {
-                                                    RelativeSizeAxes = Axes.Both,
-                                                    ScrollbarOverlapsContent = false,
-                                                    Padding = new MarginPadding
-                                                    {
-                                                        Top = BriefingTheme.SpacingLg,
-                                                        Right = BriefingTheme.SpacingXs + 2,
-                                                    },
-                                                    Child = cardFlow = new FillFlowContainer
-                                                    {
-                                                        RelativeSizeAxes = Axes.X,
-                                                        AutoSizeAxes = Axes.Y,
-                                                        Direction = FillDirection.Vertical,
-                                                        // Generous gutter (14) so cards breathe individually instead
-                                                        // of merging into a stripe; combined with the small contact
-                                                        // shadow above, no card's shadow reaches into the next one.
-                                                        Spacing = new Vector2(0, BriefingTheme.SpacingMd - 2),
-                                                    },
-                                                },
-                                            },
-                                            new Drawable[] { createFooter() },
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            };
-        }
-
-        /// <summary>
-        /// Faded Torii brand logo anchored to the bottom-right corner of the
-        /// panel — gives the panel a "behind" element so cards read as
-        /// floating above something rather than stickered onto a flat slab.
-        /// Tinted pink at very low alpha so it blends into the panel
-        /// gradient rather than competing with it.
-        /// </summary>
-        private Drawable createPanelDecoration()
-        {
-            var logo = textures?.Get(@"Torii/logo");
-
-            if (logo == null)
-                return Empty();
-
-            return new Sprite
-            {
-                Anchor = Anchor.BottomRight,
-                Origin = Anchor.BottomRight,
-                X = -BriefingTheme.SpacingLg,
-                Y = -BriefingTheme.SpacingLg,
-                Size = new Vector2(280),
-                FillMode = FillMode.Fit,
-                Texture = logo,
-                Alpha = 0.04f,
-                Colour = BriefingTheme.AccentPink,
-            };
-        }
-
-        private Drawable createHeader()
-        {
-            return new Container
-            {
-                RelativeSizeAxes = Axes.X,
-                Height = 92,
-                Children = new Drawable[]
-                {
-                    // Logo tile — matches the saturated-fill + white-icon vocabulary
-                    // every card uses. Same chrome as BriefingCard.buildIconTile, just
-                    // bigger (60px vs 36px) so the header reads as the heaviest tile in
-                    // the visual hierarchy.
-                    new Container
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Size = new Vector2(60),
-                        Masking = true,
-                        CornerRadius = BriefingTheme.CornerMd,
-                        CornerExponent = BriefingTheme.SquircleExponent,
-                        MaskingSmoothness = 1.4f,
-                        Children = new Drawable[]
-                        {
-                            // Saturated pink fill — same gradient pattern as the card tiles.
-                            new Box
-                            {
-                                RelativeSizeAxes = Axes.Both,
-                                Colour = ColourInfo.GradientVertical(
-                                    BriefingTheme.AccentPink.Lighten(0.1f),
-                                    BriefingTheme.AccentPink.Darken(0.1f)),
-                            },
-                            // Soft inner top-edge highlight — same lit-from-above cue as
-                            // the card tiles, scaled up for the bigger surface.
-                            new Container
-                            {
-                                RelativeSizeAxes = Axes.X,
-                                Height = 22,
-                                Anchor = Anchor.TopCentre,
-                                Origin = Anchor.TopCentre,
-                                Child = new Box
-                                {
-                                    RelativeSizeAxes = Axes.Both,
-                                    Colour = ColourInfo.GradientVertical(
-                                        Color4.White.Opacity(0.20f),
-                                        Color4.White.Opacity(0)),
-                                },
-                            },
-                            createToriiLogo(),
-                        },
-                    },
-                    new FillFlowContainer
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        RelativeSizeAxes = Axes.X,
-                        AutoSizeAxes = Axes.Y,
-                        X = 60 + BriefingTheme.SpacingMd,
-                        Padding = new MarginPadding { Right = 60 + BriefingTheme.SpacingMd },
-                        Direction = FillDirection.Vertical,
-                        Spacing = new Vector2(0, BriefingTheme.SpacingXs - 1),
-                        Children = new Drawable[]
-                        {
-                            new FillFlowContainer
-                            {
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new Vector2(BriefingTheme.SpacingSm + 2, 0),
-                                Children = new Drawable[]
-                                {
-                                    new OsuSpriteText
-                                    {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                        Text = "Torii briefing",
-                                        Font = OsuFont.GetFont(size: BriefingTheme.TypeDisplay, weight: FontWeight.Bold),
-                                    },
-                                    new BriefingPill("daily portal", BriefingTheme.AccentCyan)
-                                    {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                    },
-                                },
-                            },
-                            title = new OsuSpriteText
-                            {
-                                Font = OsuFont.GetFont(size: BriefingTheme.TypeHeadline, weight: FontWeight.SemiBold),
-                                Colour = Color4.White.Opacity(0.78f),
-                            },
-                            subtitle = new OsuSpriteText
-                            {
-                                Font = OsuFont.GetFont(size: BriefingTheme.TypeBody, weight: FontWeight.SemiBold),
-                                Colour = Color4.White.Opacity(BriefingTheme.InkTertiary),
-                            },
-                        },
-                    },
-                    // Floating close button — small soft tile that hovers in the top-right corner.
-                    new CloseTile
-                    {
-                        Anchor = Anchor.TopRight,
-                        Origin = Anchor.TopRight,
-                        Action = Hide,
-                    },
-                },
-            };
-        }
-
-        /// <summary>
-        /// Header logo glyph — the FontAwesome torii-gate icon rendered in pure
-        /// white on top of the saturated pink tile.
-        /// </summary>
-        /// <remarks>
-        /// The earlier implementation loaded the bundled <c>Torii/logo</c> texture
-        /// (a coloured red/pink torii bitmap) and stacked it on top of a pink
-        /// gradient tile. Two pinks competing on the same square produced a
-        /// muddy purple-ish blend in the middle and made the silhouette hard to
-        /// read at the small header scale. FontAwesome's vector
-        /// <c>ToriiGate</c> glyph is monochrome by design, so a single
-        /// <see cref="Color4.White"/> fill gives high contrast against any
-        /// accent-colour tile underneath — the same vocabulary every card icon
-        /// already uses, so the whole briefing reads as one system.
-        /// </remarks>
-        private Drawable createToriiLogo()
-        {
-            return new SpriteIcon
-            {
-                Anchor = Anchor.Centre,
-                Origin = Anchor.Centre,
-                Size = new Vector2(30),
-                Icon = FontAwesome.Solid.ToriiGate,
-                Colour = Color4.White,
-            };
-        }
-
-        private Drawable createFooter()
-        {
-            return new Container
-            {
-                RelativeSizeAxes = Axes.X,
-                Height = 50,
-                Margin = new MarginPadding { Top = BriefingTheme.SpacingMd },
-                Children = new Drawable[]
-                {
-                    new OsuSpriteText
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Text = "Generated from live Torii API data and your local session snapshot.",
-                        Font = OsuFont.GetFont(size: BriefingTheme.TypeBody, weight: FontWeight.SemiBold),
-                        Colour = Color4.White.Opacity(BriefingTheme.InkTertiary),
-                    },
-                    new RoundedButton
-                    {
-                        Anchor = Anchor.CentreRight,
-                        Origin = Anchor.CentreRight,
-                        Width = 196,
-                        Height = 44,
-                        Text = "enter Torii",
-                        BackgroundColour = BriefingTheme.AccentPink,
-                        Action = Hide,
-                    },
-                },
+                    Hide();
+                    game.ShowBeatmap(beatmapId);
+                }),
             };
         }
 
@@ -498,6 +180,7 @@ namespace osu.Game.Overlays.ToriiBriefing
             radarRequest.Success += response =>
             {
                 pending.Radar = response;
+                applyLateRadar(pending);
             };
             radarRequest.Failure += _ =>
             {
@@ -518,7 +201,7 @@ namespace osu.Game.Overlays.ToriiBriefing
 
         private void showWhenComplete(PendingBriefing pending)
         {
-            if (!pending.IsComplete)
+            if (!pending.IsComplete || pending.DisplayedPayload != null)
                 return;
 
             if (pending.RequestId != latestBriefingRequestId)
@@ -536,11 +219,41 @@ namespace osu.Game.Overlays.ToriiBriefing
                 return;
             }
 
+            var digest = new BriefingDigest(payload);
+            pending.DisplayedPayload = payload;
             displayPayload(payload);
             pendingThisSession.Remove(pending.SessionKey);
             shownThisSession.Add(pending.SessionKey);
-            Logger.Log($"Torii briefing shown for {pending.SessionKey}.");
-            Show();
+
+            if (digest.ShouldAutoShow)
+            {
+                pending.WasAutoShown = true;
+                Logger.Log($"Torii briefing shown for {pending.SessionKey}.");
+                Show();
+            }
+            else
+            {
+                Logger.Log($"Torii briefing skipped auto-show for {pending.SessionKey} (nothing new to notify).");
+            }
+        }
+
+        private void applyLateRadar(PendingBriefing pending)
+        {
+            var payload = pending.DisplayedPayload;
+            if (!pending.CanApplyRadar(latestBriefingRequestId, api.LocalUser.Value?.Id, displayedPayload))
+                return;
+            payload.RadarEvents = getRadarEvents(pending.Radar);
+            payload.RadarFirstSnapshot = pending.Radar.FirstSnapshot;
+            payload.RadarTrackedCount = pending.Radar.TrackedCount;
+            panel.SetPayload(payload, preserveDetails: true);
+            Task.Run(() => saveLastBriefing(payload));
+
+            if (!pending.WasAutoShown && new BriefingDigest(payload).ShouldAutoShow)
+            {
+                pending.WasAutoShown = true;
+                Logger.Log($"Torii briefing shown after late radar for {pending.SessionKey}.");
+                Show();
+            }
         }
 
         private BriefingPayload createPayload(PendingBriefing pending)
@@ -585,10 +298,13 @@ namespace osu.Game.Overlays.ToriiBriefing
             }
 
             state.Users[snapshotKey] = currentSnapshot;
-            saveSnapshotState(state);
+            bool dataIncomplete = pending.User == null || pending.TopScores == null;
+            if (!dataIncomplete)
+                saveSnapshotState(state);
 
             return new BriefingPayload
             {
+                DataIncomplete = dataIncomplete,
                 User = user,
                 Ruleset = pending.Ruleset,
                 Variant = variant,
@@ -598,7 +314,7 @@ namespace osu.Game.Overlays.ToriiBriefing
                 UnreadMessages = getUnreadMessages(user.Id),
                 RadarFirstSnapshot = pending.Radar?.FirstSnapshot ?? false,
                 RadarTrackedCount = pending.Radar?.TrackedCount ?? 0,
-                RadarEvents = getRadarEvents(previousSnapshot, currentSnapshot, pending.Radar),
+                RadarEvents = getRadarEvents(pending.Radar),
             };
         }
 
@@ -669,84 +385,18 @@ namespace osu.Game.Overlays.ToriiBriefing
                                  .ToList();
         }
 
-        private List<BriefingRadarEvent> getRadarEvents(BriefingSnapshot previous, BriefingSnapshot current, ToriiBriefingRadarResponse serverRadar)
+        internal static List<BriefingRadarEvent> getRadarEvents(ToriiBriefingRadarResponse serverRadar)
+            => serverRadar?.Events?
+                          .Where(e => !string.IsNullOrEmpty(e.Headline) || !string.IsNullOrEmpty(e.Detail))
+                          .Select(BriefingRadarEvent.FromApi)
+                          .ToList() ?? new List<BriefingRadarEvent>();
+
+        private void displayPayload(BriefingPayload payload, bool persist = true)
         {
-            var serverEvents = serverRadar?.Events?
-                                          .Where(e => !string.IsNullOrEmpty(e.Headline) || !string.IsNullOrEmpty(e.Detail))
-                                          .Select(e => new BriefingRadarEvent
-                                          {
-                                              Title = string.IsNullOrEmpty(e.Headline) ? "Dojo radar shift" : e.Headline,
-                                              Detail = e.Detail,
-                                              Severity = e.Severity,
-                                          })
-                                          .ToList();
-
-            if (serverEvents?.Count > 0)
-                return serverEvents;
-
-            if (previous?.TopScores == null || previous.TopScores.Count == 0)
-                return new List<BriefingRadarEvent>();
-
-            // Local fallback for dev/old servers. The real snipe feed comes from /api/v2/torii/briefing/radar.
-            var currentScoreIds = current.TopScores.Select(s => s.ScoreId).ToHashSet();
-            return previous.TopScores
-                           .Where(s => s.ScoreId > 0 && !currentScoreIds.Contains(s.ScoreId))
-                           .Take(3)
-                           .Select(s => new BriefingRadarEvent
-                           {
-                               Title = s.Title,
-                               Detail = "Left your locally tracked top-play set.",
-                               Severity = "info",
-                           })
-                           .ToList();
-        }
-
-        private void displayPayload(BriefingPayload payload)
-        {
-            // Snapshot persistence is fire-and-forget on a worker thread —
-            // it's a few KB of JSON written to disk, but on slow flash
-            // (mobile / portable installs) the synchronous write was
-            // adding 20-100 ms to the briefing-show frame. We don't need
-            // to wait for it: a failure logs and is recoverable on the
-            // next briefing.
-            Task.Run(() => saveLastBriefing(payload));
-
-            title.Text = $"Welcome back, {payload.User.Username}.";
-            var capturedAt = payload.Current?.CapturedAt.ToLocalTime() ?? DateTimeOffset.Now;
-            subtitle.Text = $"{payload.Ruleset.Name} - {(payload.Variant == "pp_dev" ? "latest pp-dev calculations" : "standard calculations")} - {capturedAt:MMM d, HH:mm}";
-
-            cardFlow.Clear();
-
-            // Build all items first then batch-add, so the FillFlowContainer
-            // re-runs its layout once instead of N times. Each card is a
-            // composite of ~12 drawables, so 7 sequential adds were
-            // triggering O(N²) layout invalidations on the briefing-show
-            // frame — visible as a brief jitter on lower-end hardware.
-            var items = new Drawable[]
-            {
-                new BriefingSectionHeader("your session", "changes from your plays, rank, and pp snapshots"),
-                createRankCard(payload),
-                createScoreCard(payload),
-                createSyncCard(payload),
-                new BriefingSectionHeader("dojo radar", "things that changed around you while you were away", BriefingTheme.AccentPink),
-                createMessageCard(payload),
-                createRadarCard(payload),
-            };
-
-            for (int i = 0; i < items.Length; i++)
-            {
-                items[i].Alpha = 0;
-                items[i].Y = BriefingTheme.SpacingMd - 4;
-            }
-
-            cardFlow.AddRange(items);
-
-            for (int i = 0; i < items.Length; i++)
-            {
-                double delay = BriefingTheme.EntranceStagger * i;
-                items[i].Delay(delay).FadeIn(BriefingTheme.EntranceDuration * 0.7, Easing.OutQuint);
-                items[i].Delay(delay).MoveToY(0, BriefingTheme.EntranceDuration, Easing.OutQuint);
-            }
+            displayedPayload = payload;
+            if (persist)
+                Task.Run(() => saveLastBriefing(payload));
+            panel.SetPayload(payload);
         }
 
         public void ForceBriefingRefresh()
@@ -831,28 +481,28 @@ namespace osu.Game.Overlays.ToriiBriefing
         }
 
         /// <summary>
-        /// Show the most recent briefing that has non-empty score changes — the
+        /// Show the most recent briefing that has non-empty score changes â€” the
         /// "Replay last recalc" button surface in Torii Settings.
         ///
         /// History
         /// -------
         /// Originally this was <c>ShowPpDevPromotionBriefing</c>: a one-shot
-        /// stable → pp-dev migration view. Once pp-dev became the only PP
+        /// stable â†’ pp-dev migration view. Once pp-dev became the only PP
         /// system, the <c>:stable</c> snapshots stopped being captured and the
         /// view went stale (no rows to compare against). Repurposed to surface
-        /// "the last time my top plays got mass-rebalanced" — the typical
+        /// "the last time my top plays got mass-rebalanced" â€” the typical
         /// trigger now is a server-side recalc (e.g. after a pp-dev bump).
         ///
         /// Resolution order
         /// ----------------
         /// 1. Last stored briefing payload, IF it has score changes.
         /// 2. A briefing reconstructed from local snapshot history, IF it
-        ///    produces score changes — this is what the user sees right after
+        ///    produces score changes â€” this is what the user sees right after
         ///    a server recalc on first open, because the local <c>:pp_dev</c>
         ///    snapshot is still pre-recalc.
-        /// 3. Last stored briefing payload regardless — better to show the
+        /// 3. Last stored briefing payload regardless â€” better to show the
         ///    most recent briefing than nothing.
-        /// 4. Snapshot reconstruction with empty changes — last resort.
+        /// 4. Snapshot reconstruction with empty changes â€” last resort.
         ///
         /// (1) wins when the user already opened a fresh briefing post-recalc;
         /// (2) wins on first open after a recalc before any explicit Generate
@@ -861,7 +511,7 @@ namespace osu.Game.Overlays.ToriiBriefing
         /// </summary>
         public void ShowLastRecalcBriefing()
         {
-            // Prefer a stored briefing that actually has score changes — that's
+            // Prefer a stored briefing that actually has score changes â€” that's
             // the one most likely to represent a real recalc event.
             var stored = loadLastBriefing();
             BriefingPayload payload = null;
@@ -966,134 +616,6 @@ namespace osu.Game.Overlays.ToriiBriefing
             Show();
         }
 
-        /// <summary>
-        /// Adds a card to the flow with the staggered spring entrance
-        /// animation that gives the briefing its sequenced feel. Each item
-        /// fades in + rises up by its index × <see cref="BriefingTheme.EntranceStagger"/>.
-        /// </summary>
-        private BriefingCard createRankCard(BriefingPayload payload)
-        {
-            var previous = payload.Previous;
-            var current = payload.Current;
-            var accent = BriefingTheme.AccentCyan;
-
-            string headline;
-            string detail;
-
-            if (previous == null)
-            {
-                headline = "First briefing snapshot created";
-                detail = "I will compare rank and pp movement from this point onward.";
-            }
-            else
-            {
-                headline = getRankHeadline(previous.GlobalRank, current.GlobalRank, out accent);
-                string ppLine = getPpDelta(previous.PP, current.PP);
-                detail = $"{formatRank(previous.GlobalRank)} -> {formatRank(current.GlobalRank)} / {ppLine}";
-            }
-
-            return new BriefingCard(FontAwesome.Solid.ChartLine, "rank pulse", headline, detail, accent)
-            {
-                TooltipText = previous == null
-                    ? "No previous local snapshot exists yet."
-                    : $"Previous country rank: {formatRank(previous.CountryRank)}\nCurrent country rank: {formatRank(current.CountryRank)}",
-            };
-        }
-
-        private Drawable createScoreCard(BriefingPayload payload)
-        {
-            return new BriefingRecalcCard(payload.ScoreChanges)
-            {
-                TooltipText = payload.ScoreChanges.Count == 0
-                    ? "When PP changes are detected, the changed scores will be listed here."
-                    : string.Join("\n", payload.ScoreChanges.Select(c => $"{c.Title}: {formatPP(c.OldPP)} -> {formatPP(c.NewPP)} ({formatSignedPP(c.Delta)})")),
-            };
-        }
-
-        private BriefingCard createMessageCard(BriefingPayload payload)
-        {
-            var accent = payload.UnreadMessages.Count > 0 ? BriefingTheme.AccentAmber : BriefingTheme.AccentCyan;
-            string headline = payload.UnreadMessages.Count == 0
-                ? "No unread chat pings"
-                : $"{payload.UnreadMessages.Count} unread chat {(payload.UnreadMessages.Count == 1 ? "ping" : "pings")}";
-
-            string detail = payload.UnreadMessages.Count == 0
-                ? "Nothing urgent from joined chat channels yet."
-                : string.Join("\n", payload.UnreadMessages.Take(2).Select(m => $"{m.Sender}: {trim(m.Preview, 54)}"));
-
-            return new BriefingCard(FontAwesome.Solid.Comments, "dojo whispers", headline, detail, accent)
-            {
-                TooltipText = payload.UnreadMessages.Count == 0
-                    ? "Open chat to see live channels."
-                    : string.Join("\n", payload.UnreadMessages.Select(m => $"#{m.Channel} - {m.Sender}: {m.Preview}")),
-            };
-        }
-
-        private BriefingCard createRadarCard(BriefingPayload payload)
-        {
-            var accent = payload.RadarEvents.Count > 0 ? BriefingTheme.AccentGain : BriefingTheme.AccentSky;
-            string headline = payload.RadarEvents.Count == 0
-                ? payload.RadarFirstSnapshot ? "Dojo radar baseline synced" : "No map radar alerts"
-                : $"{payload.RadarEvents.Count} tracked {(payload.RadarEvents.Count == 1 ? "shift" : "shifts")} noticed";
-
-            string detail = payload.RadarEvents.Count == 0
-                ? payload.RadarFirstSnapshot
-                    ? $"Watching {payload.RadarTrackedCount} map positions from now on."
-                    : $"No watched map positions moved since the last briefing ({payload.RadarTrackedCount} tracked)."
-                : string.Join("\n", payload.RadarEvents.Take(2).Select(e => $"{trim(e.Title, 48)}: {e.Detail}"));
-
-            return new BriefingCard(FontAwesome.Solid.Crosshairs, "dojo radar", headline, detail, accent)
-            {
-                TooltipText = payload.RadarEvents.Count == 0
-                    ? "Torii tracks your watched map leaderboard positions server-side and compares them on each briefing."
-                    : string.Join("\n", payload.RadarEvents.Select(e => $"{e.Title}: {e.Detail}")),
-            };
-        }
-
-        private BriefingCard createSyncCard(BriefingPayload payload)
-        {
-            string variantName = payload.Variant == "pp_dev" ? "pp-dev" : "stable";
-            var accent = payload.Variant == "pp_dev" ? BriefingTheme.AccentSky : BriefingTheme.AccentGain;
-
-            return new BriefingCard(FontAwesome.Solid.InfoCircle, "session mode", $"{variantName} profile synced", $"Tracking {payload.Current.TopScores.Count} top plays for future briefings.", accent)
-            {
-                TooltipText = "This briefing is generated client-side from Torii API responses and local snapshots.",
-            };
-        }
-
-        private string getRankHeadline(int? previousRank, int? currentRank, out Color4 accent)
-        {
-            accent = BriefingTheme.AccentCyan;
-
-            if (!previousRank.HasValue || !currentRank.HasValue)
-                return "Rank data is warming up";
-
-            int delta = previousRank.Value - currentRank.Value;
-
-            if (delta > 0)
-            {
-                accent = BriefingTheme.AccentGain;
-                return $"You gained {delta.ToString("N0", CultureInfo.InvariantCulture)} ranks";
-            }
-
-            if (delta < 0)
-            {
-                accent = BriefingTheme.AccentLoss;
-                return $"You lost {Math.Abs(delta).ToString("N0", CultureInfo.InvariantCulture)} ranks";
-            }
-
-            return "Your rank held steady";
-        }
-
-        private string getPpDelta(double? previousPP, double? currentPP)
-        {
-            if (!previousPP.HasValue || !currentPP.HasValue)
-                return "pp warming up";
-
-            double delta = currentPP.Value - previousPP.Value;
-            return $"{formatPP(previousPP.Value)} -> {formatPP(currentPP.Value)} ({formatSignedPP(delta)})";
-        }
-
         private BriefingState loadSnapshotState()
         {
             try
@@ -1158,6 +680,7 @@ namespace osu.Game.Overlays.ToriiBriefing
             {
                 var stored = new StoredBriefing
                 {
+                    DataIncomplete = payload.DataIncomplete,
                     UserId = payload.User?.Id ?? 0,
                     Username = payload.User?.Username ?? payload.Current?.Username ?? "player",
                     Ruleset = payload.Ruleset?.ShortName ?? payload.Current?.Ruleset ?? "osu",
@@ -1190,6 +713,7 @@ namespace osu.Game.Overlays.ToriiBriefing
 
             return new BriefingPayload
             {
+                DataIncomplete = stored.DataIncomplete,
                 User = new APIUser
                 {
                     Id = stored.UserId,
@@ -1209,119 +733,43 @@ namespace osu.Game.Overlays.ToriiBriefing
 
         protected override void PopIn()
         {
-            // Spring-y entrance: scale up from 0.94 → 1.0 with a slight overshoot
-            // (OutBack at low strength) and the panel rising into place from below.
-            // OsuFocusedOverlayContainer.PopIn() handles the alpha fade for us, so
-            // we just animate the panel transform.
-            this.FadeIn(220, Easing.OutQuint);
-            panel.ScaleTo(0.94f).Then().ScaleTo(1, BriefingTheme.EntranceDuration, Easing.OutBack);
-            panel.MoveToY(22).Then().MoveToY(0, BriefingTheme.EntranceDuration, Easing.OutQuint);
+            this.FadeIn(reducedMotion ? 80 : 200, Easing.OutQuint);
+            panel.ClearTransforms();
+            panel.ScaleTo(reducedMotion ? 1 : 0.975f).ScaleTo(1, reducedMotion ? 0 : 340, Easing.OutQuint);
+            panel.MoveToY(reducedMotion ? 0 : 10).MoveToY(0, reducedMotion ? 0 : 340, Easing.OutQuint);
         }
 
         protected override void PopOut()
         {
             base.PopOut();
-            this.FadeOut(BriefingTheme.DismissDuration - 40, Easing.OutQuint);
-            panel.ScaleTo(0.985f, BriefingTheme.DismissDuration, Easing.OutQuint);
-            panel.MoveToY(10, BriefingTheme.DismissDuration, Easing.OutQuint);
+            this.FadeOut(reducedMotion ? 80 : 160, Easing.OutQuint);
+            panel.ScaleTo(reducedMotion ? 1 : 0.985f, reducedMotion ? 0 : 160, Easing.OutQuint);
         }
 
         private static double? toDouble(decimal? value) => value.HasValue ? (double)value.Value : null;
 
-        private static string formatRank(int? rank) => rank.HasValue ? $"#{rank.Value.ToString("N0", CultureInfo.InvariantCulture)}" : "unranked";
-
-        private static string formatPP(double pp) => $"{pp:N2}pp";
-
-        private static string formatSignedPP(double pp) => $"{(pp >= 0 ? "+" : string.Empty)}{pp:N2}pp";
-
-        private static string trim(string text, int maxLength)
+        private partial class DismissBackdrop : CompositeDrawable
         {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                return text;
+            private readonly Action onDismiss;
 
-            return $"{text[..Math.Max(0, maxLength - 3)]}...";
-        }
-
-        /// <summary>
-        /// Floating close button used in the header. Soft-tinted squircle
-        /// tile that lifts on hover and dims on press, matching the rest
-        /// of the briefing's Liquid Glass vocabulary.
-        /// </summary>
-        private partial class CloseTile : OsuClickableContainer
-        {
-            private Box hoverBox;
-            private Container tile;
-
-            public CloseTile()
+            public DismissBackdrop(Action onDismiss)
             {
-                Size = new Vector2(36);
-            }
-
-            [BackgroundDependencyLoader]
-            private void load()
-            {
-                Children = new Drawable[]
+                this.onDismiss = onDismiss;
+                RelativeSizeAxes = Axes.Both;
+                InternalChild = new Box
                 {
-                    tile = new Container
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        Masking = true,
-                        CornerRadius = BriefingTheme.CornerSm,
-                        CornerExponent = BriefingTheme.SquircleExponent,
-                        MaskingSmoothness = 1.2f,
-                        BorderThickness = 1f,
-                        BorderColour = Color4.White.Opacity(0.10f),
-                        Children = new Drawable[]
-                        {
-                            new Box
-                            {
-                                RelativeSizeAxes = Axes.Both,
-                                Colour = Color4.White.Opacity(0.06f),
-                            },
-                            hoverBox = new Box
-                            {
-                                RelativeSizeAxes = Axes.Both,
-                                Alpha = 0,
-                                Colour = Color4.White.Opacity(0.10f),
-                            },
-                            new SpriteIcon
-                            {
-                                Anchor = Anchor.Centre,
-                                Origin = Anchor.Centre,
-                                Size = new Vector2(13),
-                                Icon = FontAwesome.Solid.Times,
-                                Colour = Color4.White.Opacity(0.78f),
-                            },
-                        },
-                    },
+                    RelativeSizeAxes = Axes.Both,
+                    Colour = ColourInfo.GradientVertical(Color4.Black.Opacity(0.48f), Color4.Black.Opacity(0.66f)),
                 };
             }
 
-            protected override bool OnHover(osu.Framework.Input.Events.HoverEvent e)
+            protected override bool OnClick(ClickEvent e)
             {
-                hoverBox.FadeIn(BriefingTheme.HoverDuration, Easing.OutQuint);
-                tile.ScaleTo(1.06f, BriefingTheme.HoverDuration, Easing.OutQuint);
-                return base.OnHover(e);
+                onDismiss();
+                return true;
             }
 
-            protected override void OnHoverLost(osu.Framework.Input.Events.HoverLostEvent e)
-            {
-                hoverBox.FadeOut(BriefingTheme.HoverDuration, Easing.OutQuint);
-                tile.ScaleTo(1f, BriefingTheme.HoverDuration, Easing.OutQuint);
-                base.OnHoverLost(e);
-            }
-
-            protected override bool OnMouseDown(osu.Framework.Input.Events.MouseDownEvent e)
-            {
-                tile.ScaleTo(0.94f, 80, Easing.OutQuint);
-                return base.OnMouseDown(e);
-            }
-
-            protected override void OnMouseUp(osu.Framework.Input.Events.MouseUpEvent e)
-            {
-                tile.ScaleTo(1.06f, 200, Easing.OutQuint);
-                base.OnMouseUp(e);
-            }
+            protected override bool OnMouseDown(MouseDownEvent e) => true;
         }
     }
 }
