@@ -227,6 +227,10 @@ namespace osu.Game
         private osu.Game.Overlays.Cosmetics.ToriiPollOverlay toriiPollOverlay;
         private osu.Game.Overlays.Cosmetics.ToriiPollWatcher toriiPollWatcher;
 
+        // Torii: native community beatmap collections + bulk downloader + .osdb/collection.db drag-and-drop importer.
+        private osu.Game.Collections.ToriiCollectionDownloadManager toriiCollectionDownloadManager;
+        private osu.Game.Overlays.Collections.ToriiCollectionsOverlay toriiCollectionsOverlay;
+
         // Torii: zero-lag anonymous settings + UI interaction telemetry (ON by default, opt-out at bottom of Settings).
         private osu.Game.Online.ToriiUxTelemetryCollector toriiUxTelemetry;
 
@@ -1733,6 +1737,15 @@ namespace osu.Game
             // torii: el wizard de bienvenida propio. va en la misma capa que el first-run porque comparte el
             // footer del wizard, y lo abre el first-run al terminar (o se abre solo si quedo pendiente).
             var toriiWelcomeOverlay = loadComponentSingleFile(new ToriiWelcomeOverlay(), footerBasedOverlayContent.Add, true);
+
+            // Torii Collections: background download queue + overlay + drag-and-drop .osdb/collection.db importer.
+            loadComponentSingleFile(toriiCollectionDownloadManager = new osu.Game.Collections.ToriiCollectionDownloadManager(), Add, true);
+            loadComponentSingleFile(toriiCollectionsOverlay = new osu.Game.Overlays.Collections.ToriiCollectionsOverlay(), overlayContent.Add, true);
+            RegisterImportHandler(new osu.Game.Collections.ToriiCollectionFileImporter(
+                () => toriiCollectionDownloadManager,
+                imported => toriiCollectionsOverlay?.ShowImportedCollections(imported),
+                n => Notifications.Post(n)));
+
             loadComponentSingleFile(new ManageCollectionsDialog(), overlayContent.Add, true);
 
             // Torii cosmetics store overlay (points shop: cursor trails, auras, name colours).

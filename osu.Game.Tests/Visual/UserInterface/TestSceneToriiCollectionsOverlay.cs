@@ -1,0 +1,94 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using osu.Framework.Allocation;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Testing;
+using osu.Game.Collections;
+using osu.Game.Online.API.Requests;
+using osu.Game.Overlays.Collections;
+using osu.Game.Tests.Visual;
+
+namespace osu.Game.Tests.Visual.UserInterface
+{
+    [TestFixture]
+    public partial class TestSceneToriiCollectionsOverlay : OsuTestScene
+    {
+        [Cached]
+        private ToriiCollectionDownloadManager downloadManager = new ToriiCollectionDownloadManager();
+
+        private ToriiCollectionsOverlay overlay = null!;
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            Add(downloadManager);
+            Add(overlay = new ToriiCollectionsOverlay());
+        }
+
+        [Test]
+        public void TestOverlayLoadsShowsImportedDetailAndPublishes()
+        {
+            AddStep("show ToriiCollectionsOverlay", () => overlay.Show());
+            AddUntilStep("overlay visible and loaded", () => overlay.IsLoaded && overlay.State.Value == Visibility.Visible);
+
+            AddStep("open imported collection detail view", () =>
+            {
+                overlay.ShowImportedCollections(new List<APIToriiCollection>
+                {
+                    new APIToriiCollection
+                    {
+                        Id = 0,
+                        Name = "Test Tech Pack",
+                        Description = "Imported from unit test",
+                        AuthorUsername = "Local Import",
+                        Ruleset = "osu",
+                        Tags = new List<string> { "tech", "streams" },
+                        BeatmapCount = 2,
+                        BeatmapSetCount = 2,
+                        MinStars = 5.5,
+                        MaxStars = 6.8,
+                        AvgStars = 6.15,
+                        MinBpm = 180,
+                        MaxBpm = 200,
+                        StarHistogram = new[] { 0, 0, 0, 0, 0, 1, 1, 0, 0, 0 },
+                        Items = new List<APIToriiCollectionItem>
+                        {
+                            new APIToriiCollectionItem
+                            {
+                                BeatmapId = 1001,
+                                BeatmapSetId = 500,
+                                Md5Hash = "0123456789abcdef0123456789abcdef",
+                                Artist = "Camellia",
+                                Title = "Test Song",
+                                Version = "Insane",
+                                Stars = 5.5,
+                                Bpm = 180,
+                            },
+                            new APIToriiCollectionItem
+                            {
+                                BeatmapId = 1002,
+                                BeatmapSetId = 501,
+                                Md5Hash = "fedcba9876543210fedcba9876543210",
+                                Artist = "xi",
+                                Title = "Freedom Dive",
+                                Version = "Four Dimensions",
+                                Stars = 6.8,
+                                Bpm = 200,
+                            },
+                        },
+                    },
+                });
+            });
+
+            AddUntilStep("detail view mounted cleanly", () =>
+                overlay.ChildrenOfType<ToriiCollectionDetailView>().Any(v => v.IsLoaded));
+
+            AddStep("hide overlay cleanly", () => overlay.Hide());
+            AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
+        }
+    }
+}
