@@ -36,6 +36,13 @@ namespace osu.Game.Overlays.Collections
     /// </summary>
     internal partial class ToriiCollectionDetailView : CompositeDrawable
     {
+        private enum BeatmapRowFilter
+        {
+            All,
+            MissingOnly,
+            OwnedOnly,
+        }
+
         private readonly APIToriiCollection collection;
         private readonly Action onBack;
         private readonly Action<APIToriiCollection>? onPublishImported;
@@ -60,6 +67,7 @@ namespace osu.Game.Overlays.Collections
         private bool liked;
         private int likesCount;
         private bool metadataResolveStarted;
+        private BeatmapRowFilter rowFilter = BeatmapRowFilter.All;
         private List<APIToriiCollectionItem> items = new List<APIToriiCollectionItem>();
         private LocalOwnedIndex ownedIndex;
 
@@ -71,6 +79,9 @@ namespace osu.Game.Overlays.Collections
         private Box ownedProgressFill = null!;
         private ToriiCollectionButton acquireButton = null!;
         private ToriiCollectionChip noVideoChip = null!;
+        private ToriiCollectionChip filterAllChip = null!;
+        private ToriiCollectionChip filterMissingChip = null!;
+        private ToriiCollectionChip filterOwnedChip = null!;
         private ToriiCollectionButton likeButton = null!;
         private FillFlowContainer beatmapsFlow = null!;
         private OsuSpriteText loadingText = null!;
@@ -439,6 +450,29 @@ namespace osu.Game.Overlays.Collections
                                                         },
                                                     },
                                                 },
+                                                new FillFlowContainer
+                                                {
+                                                    Anchor = Anchor.CentreRight,
+                                                    Origin = Anchor.CentreRight,
+                                                    AutoSizeAxes = Axes.Both,
+                                                    Direction = FillDirection.Horizontal,
+                                                    Spacing = new Vector2(5f, 0),
+                                                    Children = new Drawable[]
+                                                    {
+                                                        filterAllChip = new ToriiCollectionChip("All", ToriiCollectionsPalette.AccentPrimary, initialActive: true, height: 24f, fontSize: 10.5f)
+                                                        {
+                                                            Action = () => setRowFilter(BeatmapRowFilter.All),
+                                                        },
+                                                        filterMissingChip = new ToriiCollectionChip("Missing", ToriiCollectionsPalette.AccentAmber, initialActive: false, height: 24f, fontSize: 10.5f)
+                                                        {
+                                                            Action = () => setRowFilter(BeatmapRowFilter.MissingOnly),
+                                                        },
+                                                        filterOwnedChip = new ToriiCollectionChip("Owned", ToriiCollectionsPalette.AccentSuccess, initialActive: false, height: 24f, fontSize: 10.5f)
+                                                        {
+                                                            Action = () => setRowFilter(BeatmapRowFilter.OwnedOnly),
+                                                        },
+                                                    },
+                                                },
                                             },
                                         },
                                     },
@@ -697,6 +731,18 @@ namespace osu.Game.Overlays.Collections
                 row.RefreshState(ownedIndex, downloadManager);
         }
 
+        private void setRowFilter(BeatmapRowFilter filter)
+        {
+            if (rowFilter == filter)
+                return;
+
+            rowFilter = filter;
+            filterAllChip.Active = filter == BeatmapRowFilter.All;
+            filterMissingChip.Active = filter == BeatmapRowFilter.MissingOnly;
+            filterOwnedChip.Active = filter == BeatmapRowFilter.OwnedOnly;
+            rebuildBeatmapRows();
+        }
+
         private void rebuildBeatmapRows()
         {
             ownedIndex = downloadManager.BuildOwnedIndex();
@@ -704,15 +750,39 @@ namespace osu.Game.Overlays.Collections
 
             string apiRoot = (api.Endpoints.APIUrl ?? "https://api.toriinova.com").TrimEnd('/');
 
+            IEnumerable<APIToriiCollectionItem> visible = rowFilter switch
+            {
+                BeatmapRowFilter.MissingOnly => items.Where(i => !ownedIndex.Owns(i)),
+                BeatmapRowFilter.OwnedOnly => items.Where(i => ownedIndex.Owns(i)),
+                _ => items,
+            };
+
+            var visibleList = visible.ToList();
             int shown = 0;
-            foreach (var item in items)
+
+            if (visibleList.Count == 0 && items.Count > 0)
+            {
+                beatmapsFlow.Add(new OsuSpriteText
+                {
+                    Text = rowFilter == BeatmapRowFilter.MissingOnly
+                        ? "All beatmaps in this collection are installed locally!"
+                        : "No installed beatmaps in this collection yet.",
+                    Font = OsuFont.Torus.With(size: 12.5f, weight: FontWeight.Medium),
+                    Colour = ToriiCollectionsPalette.TextMuted,
+                    Margin = new MarginPadding(14f),
+                });
+                updateOwnershipSummary();
+                return;
+            }
+
+            foreach (var item in visibleList)
             {
                 // Cap initial rendered rows at 400 to keep scrolling silky-smooth even on giant 1500-map packs.
                 if (shown >= 400)
                 {
                     beatmapsFlow.Add(new OsuSpriteText
                     {
-                        Text = $"+ {items.Count - shown} more beatmaps included when acquiring this collection",
+                        Text = $"+ {visibleList.Count - shown} more beatmaps included when acquiring this collection",
                         Font = OsuFont.Torus.With(size: 11.5f, weight: FontWeight.Medium),
                         Colour = ToriiCollectionsPalette.TextMuted,
                         Margin = new MarginPadding { Vertical = 8f, Left = 6f },
@@ -1064,7 +1134,7 @@ namespace osu.Game.Overlays.Collections
                     return;
                 }
 
-                var st = manager.GetSetState(item.BeatmapSetId);
+                var st = manager.GetItemState(item);
                 switch (st)
                 {
                     case CollectionSetDownloadState.Completed:

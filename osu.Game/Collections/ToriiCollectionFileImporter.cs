@@ -111,6 +111,13 @@ namespace osu.Game.Collections
 
                 onImportedCollections(imported);
             }
+            else if (tasks.Length > 0)
+            {
+                postNotification?.Invoke(new SimpleNotification
+                {
+                    Text = "No collections were found inside that file.",
+                });
+            }
 
             return Task.CompletedTask;
         }
