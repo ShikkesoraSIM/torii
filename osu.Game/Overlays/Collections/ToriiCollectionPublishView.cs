@@ -611,7 +611,7 @@ namespace osu.Game.Overlays.Collections
             {
                 case BannerSourceMode.CustomImage when !string.IsNullOrWhiteSpace(selectedLocalBannerPath):
                     bannerSourceLabel.Text = $"Custom: {Path.GetFileName(selectedLocalBannerPath)}";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, 0, selectedLocalBannerPath, topScrimAlpha: 0.22f, bottomScrimAlpha: 0.62f);
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, 0, selectedLocalBannerPath, topScrimAlpha: 0.22f, bottomScrimAlpha: 0.62f, lazyLoad: false);
                     break;
 
                 case BannerSourceMode.RandomMap when selectedBannerSetId > 0:
@@ -619,13 +619,13 @@ namespace osu.Game.Overlays.Collections
                     bannerSourceLabel.Text = match != null && !string.IsNullOrWhiteSpace(match.Title)
                         ? $"Map: {match.Title}"
                         : $"Beatmapset #{selectedBannerSetId}";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, selectedBannerSetId, null, topScrimAlpha: 0.25f, bottomScrimAlpha: 0.66f);
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, selectedBannerSetId, null, topScrimAlpha: 0.25f, bottomScrimAlpha: 0.66f, lazyLoad: false);
                     break;
 
                 default:
                     selectedBannerSetId = firstSetId;
                     bannerSourceLabel.Text = firstSetId > 0 ? "Auto (1st map cover)" : "Auto (no cover yet)";
-                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, firstSetId, null, topScrimAlpha: 0.25f, bottomScrimAlpha: 0.66f);
+                    bannerPreviewHost.Child = new ToriiCollectionBannerSurface(null, firstSetId, null, topScrimAlpha: 0.25f, bottomScrimAlpha: 0.66f, lazyLoad: false);
                     break;
             }
         }

@@ -49,6 +49,7 @@ namespace osu.Game.Overlays.Collections
         private readonly Action<APIToriiCollection>? onPublishImported;
         private readonly Action<long>? onDeleted;
         private readonly Action<Action<string>>? onPickBannerImage;
+        private readonly Action<APIToriiCollection>? onEdit;
 
         [Resolved]
         private ToriiCollectionDownloadManager downloadManager { get; set; } = null!;
@@ -92,13 +93,15 @@ namespace osu.Game.Overlays.Collections
             Action onBack,
             Action<APIToriiCollection>? onPublishImported = null,
             Action<long>? onDeleted = null,
-            Action<Action<string>>? onPickBannerImage = null)
+            Action<Action<string>>? onPickBannerImage = null,
+            Action<APIToriiCollection>? onEdit = null)
         {
             this.collection = collection;
             this.onBack = onBack;
             this.onPublishImported = onPublishImported;
             this.onDeleted = onDeleted;
             this.onPickBannerImage = onPickBannerImage;
+            this.onEdit = onEdit;
 
             liked = collection.LikedByMe;
             likesCount = collection.LikesCount;
@@ -170,7 +173,15 @@ namespace osu.Game.Overlays.Collections
 
             if (isAuthor)
             {
-                if (onPickBannerImage != null)
+                if (onEdit != null)
+                {
+                    topActionFlow.Add(new ToriiCollectionButton("Edit", ToriiCollectionsPalette.AccentViolet, icon: FontAwesome.Solid.Edit, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
+                    {
+                        TooltipText = "Edit title, description, tags, or banner (keeps all beatmaps & hashes intact)",
+                        Action = () => onEdit(collection),
+                    });
+                }
+                else if (onPickBannerImage != null)
                 {
                     topActionFlow.Add(new ToriiCollectionButton("Banner", ToriiCollectionsPalette.AccentPrimary, icon: FontAwesome.Solid.Image, height: 28f, fontSize: 11.5f, horizontalPadding: 10f)
                     {
@@ -235,7 +246,7 @@ namespace osu.Game.Overlays.Collections
                             CornerRadius = ToriiCollectionsPalette.CornerCard,
                             MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
                             BorderThickness = 1f,
-                            BorderColour = ToriiCollectionsPalette.BorderGlass,
+                            BorderColour = ToriiCollectionsPalette.BorderSubtle,
                             Margin = new MarginPadding { Bottom = 12f },
                             Children = new Drawable[]
                             {
@@ -574,8 +585,9 @@ namespace osu.Game.Overlays.Collections
             headerBannerHost.Child = new ToriiCollectionBannerSurface(
                 collection.BannerUrl,
                 heroSetId,
-                topScrimAlpha: 0.66f,
-                bottomScrimAlpha: 0.92f);
+                topScrimAlpha: 0.54f,
+                bottomScrimAlpha: 0.90f,
+                lazyLoad: false);
         }
 
         private void uploadAndApplyBanner(string filePath)

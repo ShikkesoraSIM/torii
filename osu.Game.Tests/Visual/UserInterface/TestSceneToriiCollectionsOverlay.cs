@@ -135,6 +135,23 @@ namespace osu.Game.Tests.Visual.UserInterface
                 overlay.ChildrenOfType<ToriiCollectionDetailView>().Any(v => v.IsLoaded));
             AddWaitStep("advance frames after publish swap", 3);
 
+            AddStep("switch to My Uploads tab", () => overlay.SwitchToMyUploadsForTest());
+            AddStep("open edit view for uploaded collection", () => overlay.OpenEditViewForTest(new APIToriiCollection
+            {
+                Id = 999,
+                Name = "Test Tech Pack",
+                Description = "Editable metadata",
+                AuthorUsername = "Tester",
+                Ruleset = "osu",
+                Tags = new List<string> { "tech" },
+                BeatmapCount = 3,
+                BeatmapSetCount = 2,
+                CoverSetIds = new[] { 500, 501 },
+                Items = sampleItems,
+            }));
+            AddUntilStep("edit view mounted cleanly", () =>
+                overlay.ChildrenOfType<ToriiCollectionEditView>().Any(v => v.IsLoaded));
+
             AddStep("hide overlay cleanly", () => overlay.Hide());
             AddUntilStep("overlay hidden", () => overlay.State.Value == Visibility.Hidden);
         }

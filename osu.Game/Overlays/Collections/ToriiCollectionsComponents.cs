@@ -16,6 +16,8 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
+using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Drawables;
 using osu.Game.Collections;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Backdrops;
@@ -38,7 +40,7 @@ namespace osu.Game.Overlays.Collections
         public static readonly Color4 ModalGlassTint = new Color4(10, 12, 20, 228);
         public const float GlassBlurSigma = 3.5f;
         public const float CornerPanel = 14f;
-        public const float CornerCard = 10f;
+        public const float CornerCard = 12f;
         public const float CornerControl = 8f;
         public const float Smoothness = 1.5f;
 
@@ -410,16 +412,16 @@ namespace osu.Game.Overlays.Collections
         {
             view.Anchor = Anchor.Centre;
             view.Origin = Anchor.Centre;
-            view.FadeInFromZero(190, Easing.OutQuint);
-            view.ScaleTo(forward ? 0.978f : 1.014f).ScaleTo(1f, 260, Easing.OutExpo);
-            view.MoveToY(forward ? 10f : -6f).MoveToY(0f, 260, Easing.OutExpo);
+            view.FadeInFromZero(160, Easing.OutCubic);
+            view.ScaleTo(forward ? 0.986f : 1.008f).ScaleTo(1f, 220, Easing.OutExpo);
+            view.MoveToY(forward ? 8f : -4f).MoveToY(0f, 220, Easing.OutExpo);
         }
 
         public static void AnimateModalEnter(Drawable backdrop, Drawable card)
         {
             backdrop.FadeInFromZero(160, Easing.OutQuint);
             card.FadeInFromZero(170, Easing.OutQuint);
-            card.ScaleTo(0.955f).ScaleTo(1f, 250, Easing.OutExpo);
+            card.ScaleTo(0.96f).ScaleTo(1f, 240, Easing.OutExpo);
         }
     }
 
@@ -484,22 +486,21 @@ namespace osu.Game.Overlays.Collections
     }
 
     /// <summary>
-    /// Multiplayer-lounge inspired dual star-rating "yin-yang" capsule adapted to Torii dark glass.
-    /// Renders a clean single pill for 1 difficulty, or an interlocking dual-colour range pill for multi-diff sets.
+    /// Pixel-perfect Multiplayer Lounge dual star-rating "yin-yang" capsule using native <see cref="StarRatingDisplay"/>
+    /// inside a cached <see cref="BufferedContainer"/> + <see cref="CircularContainer"/> with exact colour-matched halves.
+    /// Renders a clean single pill for 1 difficulty or an interlocking dual-SR pill for multi-diff beatmapsets.
     /// </summary>
     internal partial class ToriiStarRatingRangePill : CompositeDrawable
     {
         private readonly double minStars;
         private readonly double maxStars;
-        private readonly float height;
+        private BufferedContainer? bufferedContent;
 
         public ToriiStarRatingRangePill(double minStars, double maxStars, float height = 22f)
         {
             this.minStars = minStars;
             this.maxStars = maxStars;
-            this.height = height;
-            AutoSizeAxes = Axes.X;
-            Height = height;
+            AutoSizeAxes = Axes.Both;
         }
 
         [BackgroundDependencyLoader]
@@ -507,129 +508,95 @@ namespace osu.Game.Overlays.Collections
         {
             if (maxStars <= 0)
             {
-                InternalChild = createSingleCapsule("--", Color4.White.Opacity(0.08f), ToriiCollectionsPalette.TextMuted, minWidth: 46f);
+                InternalChild = new CircularContainer
+                {
+                    AutoSizeAxes = Axes.X,
+                    Height = 20f,
+                    Masking = true,
+                    BorderThickness = 1f,
+                    BorderColour = Color4.White.Opacity(0.10f),
+                    Children = new Drawable[]
+                    {
+                        new Box { RelativeSizeAxes = Axes.Both, Colour = Color4.White.Opacity(0.06f) },
+                        new OsuSpriteText
+                        {
+                            Anchor = Anchor.Centre,
+                            Origin = Anchor.Centre,
+                            Text = "--",
+                            Font = OsuFont.Torus.With(size: 11f, weight: FontWeight.Bold),
+                            Colour = ToriiCollectionsPalette.TextMuted,
+                            Margin = new MarginPadding { Horizontal = 12f },
+                        },
+                    },
+                };
                 return;
             }
 
+            double lo = minStars > 0 ? minStars : maxStars;
             bool isRange = minStars > 0 && Math.Abs(Math.Round(maxStars, 2) - Math.Round(minStars, 2)) >= 0.01;
-            Color4 minCol = colours.ForStarDifficulty(minStars > 0 ? minStars : maxStars);
-            Color4 maxCol = colours.ForStarDifficulty(maxStars);
 
             if (!isRange)
             {
-                InternalChild = createSingleCapsule($"{maxStars:0.00}*", maxCol, getContrastInk(maxCol), minWidth: 48f);
+                InternalChild = new StarRatingDisplay(new StarDifficulty(maxStars, 0), StarRatingDisplaySize.Range);
                 return;
             }
 
-            // Yin-yang interlocking dual pill matching multiplayer lounge StarRatingRangeDisplay:
-            // Top half carries minCol, bottom half carries maxCol, with two rounded inner capsules merging seamlessly.
-            InternalChild = new Container
+            Color4 minCol = colours.ForStarDifficulty(lo);
+            Color4 maxCol = colours.ForStarDifficulty(maxStars);
+
+            // Pixel-perfect match to Multiplayer Lounge StarRatingRangeDisplay:
+            // identical solid minCol/maxCol backing halves + native StarRatingDisplay pills inside a cached framebuffer.
+            InternalChild = new CircularContainer
             {
-                AutoSizeAxes = Axes.X,
-                Height = height,
+                AutoSizeAxes = Axes.Both,
                 Masking = true,
-                CornerRadius = height * 0.5f,
-                MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
-                BorderThickness = 1f,
-                BorderColour = Color4.White.Opacity(0.16f),
-                Children = new Drawable[]
+                Padding = new MarginPadding(-0.1f),
+                Child = bufferedContent = new BufferedContainer(pixelSnapping: true, cachedFrameBuffer: true)
                 {
-                    new Box
+                    AutoSizeAxes = Axes.Both,
+                    Children = new Drawable[]
                     {
-                        Anchor = Anchor.TopCentre,
-                        Origin = Anchor.TopCentre,
-                        RelativeSizeAxes = Axes.Both,
-                        Height = 0.5f,
-                        Colour = minCol.Darken(0.12f),
-                    },
-                    new Box
-                    {
-                        Anchor = Anchor.BottomCentre,
-                        Origin = Anchor.BottomCentre,
-                        RelativeSizeAxes = Axes.Both,
-                        Height = 0.5f,
-                        Colour = maxCol.Darken(0.12f),
-                    },
-                    new FillFlowContainer
-                    {
-                        AutoSizeAxes = Axes.X,
-                        RelativeSizeAxes = Axes.Y,
-                        Direction = FillDirection.Horizontal,
-                        Children = new Drawable[]
+                        new Box
                         {
-                            createHalfCapsule($"{minStars:0.00}*", minCol, getContrastInk(minCol)),
-                            createHalfCapsule($"{maxStars:0.00}*", maxCol, getContrastInk(maxCol)),
+                            Anchor = Anchor.TopCentre,
+                            Origin = Anchor.TopCentre,
+                            RelativeSizeAxes = Axes.Both,
+                            Size = new Vector2(1, 0.5f),
+                            Colour = minCol,
+                        },
+                        new Box
+                        {
+                            Anchor = Anchor.BottomCentre,
+                            Origin = Anchor.BottomCentre,
+                            RelativeSizeAxes = Axes.Both,
+                            Size = new Vector2(1, 0.5f),
+                            Colour = maxCol,
+                        },
+                        new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Children = new Drawable[]
+                            {
+                                new StarRatingDisplay(new StarDifficulty(lo, 0), StarRatingDisplaySize.Range),
+                                new StarRatingDisplay(new StarDifficulty(maxStars, 0), StarRatingDisplaySize.Range),
+                            },
                         },
                     },
                 },
             };
         }
 
-        private Drawable createSingleCapsule(string text, Color4 bg, Color4 ink, float minWidth) => new Container
+        protected override void LoadComplete()
         {
-            AutoSizeAxes = Axes.X,
-            Height = height,
-            Masking = true,
-            CornerRadius = height * 0.5f,
-            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
-            BorderThickness = 1f,
-            BorderColour = Color4.White.Opacity(0.14f),
-            Children = new Drawable[]
-            {
-                new Box { RelativeSizeAxes = Axes.Both, Colour = bg.Opacity(0.88f) },
-                new Container
-                {
-                    AutoSizeAxes = Axes.X,
-                    RelativeSizeAxes = Axes.Y,
-                    Padding = new MarginPadding { Horizontal = 8f },
-                    Children = new Drawable[]
-                    {
-                        new Box { Width = Math.Max(0, minWidth - 16f), Height = 0f, Alpha = 0f },
-                        new OsuSpriteText
-                        {
-                            Anchor = Anchor.Centre,
-                            Origin = Anchor.Centre,
-                            Text = text,
-                            Font = OsuFont.Torus.With(size: 10.5f, weight: FontWeight.Bold),
-                            Colour = ink,
-                        },
-                    },
-                },
-            },
-        };
-
-        private Drawable createHalfCapsule(string text, Color4 bg, Color4 ink) => new Container
-        {
-            AutoSizeAxes = Axes.X,
-            RelativeSizeAxes = Axes.Y,
-            Masking = true,
-            CornerRadius = height * 0.5f,
-            MaskingSmoothness = ToriiCollectionsPalette.Smoothness,
-            Children = new Drawable[]
-            {
-                new Box { RelativeSizeAxes = Axes.Both, Colour = bg.Opacity(0.92f) },
-                new OsuSpriteText
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    Text = text,
-                    Font = OsuFont.Torus.With(size: 10f, weight: FontWeight.Bold),
-                    Colour = ink,
-                    Margin = new MarginPadding { Horizontal = 7f },
-                },
-            },
-        };
-
-        private static Color4 getContrastInk(Color4 bg)
-        {
-            float lum = 0.299f * bg.R + 0.587f * bg.G + 0.114f * bg.B;
-            return lum > 0.52f ? new Color4(14, 16, 24, 245) : Color4.White.Opacity(0.96f);
+            base.LoadComplete();
+            bufferedContent?.ForceRedraw();
         }
     }
 
     /// <summary>
     /// Full-bleed widescreen collection banner surface (custom uploaded banner, local preview, or beatmapset cover.jpg)
-    /// with silky dark glass scrim so artwork fills cleanly edge-to-edge without awkward cutoffs.
+    /// with silky dark glass scrim. Intentionally does NOT set Masking=true so the parent rounded card's CornerRadius clips it cleanly!
     /// </summary>
     internal partial class ToriiCollectionBannerSurface : Container
     {
@@ -637,13 +604,13 @@ namespace osu.Game.Overlays.Collections
             string? bannerUrl,
             int fallbackBeatmapSetId,
             string? localFilePath = null,
-            float topScrimAlpha = 0.60f,
-            float bottomScrimAlpha = 0.92f)
+            float topScrimAlpha = 0.50f,
+            float bottomScrimAlpha = 0.88f,
+            bool lazyLoad = true)
         {
             RelativeSizeAxes = Axes.Both;
-            Masking = true;
 
-            var children = new System.Collections.Generic.List<Drawable>();
+            var children = new List<Drawable>();
 
             bool hasBannerSource = !string.IsNullOrWhiteSpace(localFilePath)
                                    || !string.IsNullOrWhiteSpace(bannerUrl)
@@ -651,13 +618,25 @@ namespace osu.Game.Overlays.Collections
 
             if (hasBannerSource)
             {
-                children.Add(new DelayedLoadUnloadWrapper(
-                    () => new CachedBannerSprite(bannerUrl, fallbackBeatmapSetId, localFilePath),
-                    timeBeforeLoad: 35,
-                    timeBeforeUnload: 3000)
+                if (lazyLoad)
                 {
-                    RelativeSizeAxes = Axes.Both,
-                });
+                    children.Add(new DelayedLoadUnloadWrapper(
+                        () => new CachedBannerSprite(bannerUrl, fallbackBeatmapSetId, localFilePath, instantReveal: false),
+                        timeBeforeLoad: 25,
+                        timeBeforeUnload: 3000)
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                    });
+                }
+                else
+                {
+                    children.Add(new DelayedLoadWrapper(
+                        () => new CachedBannerSprite(bannerUrl, fallbackBeatmapSetId, localFilePath, instantReveal: true),
+                        timeBeforeLoad: 0)
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                    });
+                }
             }
 
             children.Add(new Box
@@ -677,17 +656,19 @@ namespace osu.Game.Overlays.Collections
             private readonly string? bannerUrl;
             private readonly int fallbackBeatmapSetId;
             private readonly string? localFilePath;
+            private readonly bool instantReveal;
 
-            public CachedBannerSprite(string? bannerUrl, int fallbackBeatmapSetId, string? localFilePath)
+            public CachedBannerSprite(string? bannerUrl, int fallbackBeatmapSetId, string? localFilePath, bool instantReveal)
             {
                 this.bannerUrl = bannerUrl;
                 this.fallbackBeatmapSetId = fallbackBeatmapSetId;
                 this.localFilePath = localFilePath;
+                this.instantReveal = instantReveal;
                 RelativeSizeAxes = Axes.Both;
                 Anchor = Anchor.Centre;
                 Origin = Anchor.Centre;
                 FillMode = FillMode.Fill;
-                Alpha = 0f;
+                Alpha = instantReveal ? 1f : 0f;
             }
 
             [BackgroundDependencyLoader]
@@ -699,8 +680,14 @@ namespace osu.Game.Overlays.Collections
             protected override void LoadComplete()
             {
                 base.LoadComplete();
-                if (Texture != null)
-                    this.FadeIn(220, Easing.OutQuint);
+                if (Texture == null)
+                {
+                    Alpha = 0f;
+                    return;
+                }
+
+                if (!instantReveal)
+                    this.FadeIn(160, Easing.OutQuint);
             }
         }
     }
@@ -1038,6 +1025,8 @@ namespace osu.Game.Overlays.Collections
         public ToriiCollectionCard(APIToriiCollection collection, Action<APIToriiCollection> onOpen)
         {
             Collection = collection;
+            Anchor = Anchor.Centre;
+            Origin = Anchor.Centre;
             RelativeSizeAxes = Axes.X;
             Height = 164f;
             Masking = true;
@@ -1143,8 +1132,8 @@ namespace osu.Game.Overlays.Collections
                 layers.Add(new ToriiCollectionBannerSurface(
                     Collection.BannerUrl,
                     heroSetId,
-                    topScrimAlpha: 0.62f,
-                    bottomScrimAlpha: 0.93f));
+                    topScrimAlpha: 0.50f,
+                    bottomScrimAlpha: 0.90f));
             }
 
             layers.Add(new Container
